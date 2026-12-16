@@ -286,6 +286,11 @@ export const data = {
       },
     },
     {
+      title: "Interpassivity",
+      slug: "interpassivity",
+      categories: ["Relation"]
+    },
+    {
       title: "Intra-action",
       slug: "intra-action",
       categories: ["Relation"],

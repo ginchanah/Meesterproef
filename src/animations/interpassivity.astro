@@ -1,0 +1,189 @@
+---
+
+---
+
+<div class="interpassivity-wrapper">
+    <canvas class="interpassivity-canvas" id="interpassivity-canvas" aria-label="Interactieve typografische animatie van het woord Interpassivity"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    const canvas = document.getElementById('interpassivity-canvas');
+    const section = canvas.closest('.animation-section');
+    const ctx = canvas.getContext('2d');
+    const FAM = '"Inter", system-ui, sans-serif';
+
+    let W, H, dpr, cx, cy, fs, R;
+    let letters = [];
+
+    // you: where your pointer is (null when you are not there)
+    let you = null;
+    let youActive = 0;          // 0..1, fades out when you leave
+    let lastInput = -1e9;
+
+    // the stand-in: it acts on your behalf, from the other side of the screen
+    const proxy = { x: 0, y: 0, vx: 0, vy: 0 };
+    let wanderT = 0;
+
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = w; H = h;
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        cx = W / 2; cy = H / 2;
+
+        const portrait = W / H < 1;
+        const lines = portrait ? ['INTER', 'PASSIVITY'] : ['INTERPASSIVITY'];
+
+        // fixed letter positions, measured at a middle weight
+        ctx.font = `500 100px ${FAM}`;
+        const widest = Math.max(...lines.map(l => ctx.measureText(l).width));
+        fs = Math.min((W * 0.9) / widest * 100, H * (portrait ? 0.16 : 0.22));
+        ctx.font = `500 ${fs}px ${FAM}`;
+        R = fs * 1.3;
+
+        letters = [];
+        const lh = fs * 1.05;
+        lines.forEach((line, li) => {
+        const total = ctx.measureText(line).width;
+        let x = cx - total / 2;
+        const y = cy + (li - (lines.length - 1) / 2) * lh;
+        for (const ch of line) {
+            const w = ctx.measureText(ch).width;
+            letters.push({ ch, x: x + w / 2, y, e: 0, u: 0, phase: Math.random() * 6.28 });
+            x += w;
+        }
+        });
+
+        if (!proxy.x) { proxy.x = cx; proxy.y = cy; }
+    }
+
+    // ---------- input ----------
+    function setYou(e) {
+        // pointer position measured against the canvas, since it sits inside the page
+        const r = canvas.getBoundingClientRect();
+        you = { x: e.clientX - r.left, y: e.clientY - r.top };
+        lastInput = performance.now();
+    }
+    canvas.addEventListener('pointerdown', e => {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        setYou(e);
+    });
+    canvas.addEventListener('pointermove', e => {
+        setYou(e);
+    });
+    const leave = e => { if (e.pointerType !== 'mouse' || e.type === 'pointerleave') you = null; };
+    canvas.addEventListener('pointerup', leave);
+    canvas.addEventListener('pointercancel', leave);
+    canvas.addEventListener('pointerleave', leave);
+
+    // ---------- update ----------
+    function update(dt, now) {
+        const present = you && now - lastInput < 2500;
+        youActive += ((present ? 1 : 0) - youActive) * (1 - Math.pow(0.02, dt));
+
+        // where the stand-in wants to be
+        let tx, ty;
+        if (present) {
+        // mirrored through the centre: involved, but at a distance
+        tx = 2 * cx - you.x;
+        ty = 2 * cy - you.y;
+        } else {
+        // without you, it simply carries on
+        wanderT += dt;
+        const span = letters.length ? Math.abs(letters[letters.length - 1].x - letters[0].x) : W * 0.6;
+        const ys = letters.map(l => l.y);
+        const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const spanY = (Math.max(...ys) - Math.min(...ys)) / 2;
+        tx = cx + Math.sin(wanderT * 0.5) * span * 0.5;
+        ty = midY + Math.sin(wanderT * 0.23) * spanY + Math.sin(wanderT * 1.7) * fs * 0.25;
+        }
+        // it follows with some delay: a spring, not a mirror
+        const f = 1 - Math.pow(present ? 0.02 : 0.2, dt);
+        proxy.x += (tx - proxy.x) * f;
+        proxy.y += (ty - proxy.y) * f;
+
+        for (const l of letters) {
+        const dp = Math.hypot(l.x - proxy.x, l.y - proxy.y) / R;
+        const e = Math.exp(-dp * dp);
+        l.e += (e - l.e) * (1 - Math.pow(0.002, dt));
+        }
+    }
+
+    // ---------- draw ----------
+    function grey(v) { const c = Math.round(Math.max(0, Math.min(255, v))); return `rgb(${c},${c},${c})`; }
+
+    function draw(now) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, W, H);
+        const t = now / 1000;
+
+        // the delegation: a thin line between you and your stand-in
+        if (you && youActive > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = youActive;
+        ctx.strokeStyle = '#3a3a3a';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        ctx.beginPath(); ctx.moveTo(you.x, you.y); ctx.lineTo(proxy.x, proxy.y); ctx.stroke();
+        ctx.restore();
+        }
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (const l of letters) {
+        // the stand-in's experience: letters near it come alive
+        // your own presence does nothing to them
+        const e = l.e;
+        const weight = Math.round((150 + 750 * e) / 10) * 10;
+        const bounce = Math.sin(t * 9 + l.phase) * e * fs * 0.08;
+        const lift = -e * fs * 0.12 + bounce;
+        const ox = 0;
+        const size = fs * (1 + e * 0.12);
+        const g = 90 + 165 * e;
+
+        ctx.font = `${Math.max(100, Math.min(900, weight))} ${size}px ${FAM}`;
+        ctx.fillStyle = grey(g);
+        ctx.fillText(l.ch, l.x + ox, l.y + lift);
+        }
+
+        // you: an empty ring
+        if (you && youActive > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = youActive;
+        ctx.strokeStyle = '#8a8a8a';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(you.x, you.y, 9, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+        }
+        // the stand-in: solid
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(proxy.x, proxy.y, 5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    let last = performance.now();
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    function frame(now) {
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        update(dt, now);
+        draw(now);
+        requestAnimationFrame(frame);
+    }
+
+    // rebuild whenever the animation area changes size (window resize, rotation)
+    new ResizeObserver(setup).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.ready.then(setup);
+    requestAnimationFrame(frame);
+    })();
+</script>
