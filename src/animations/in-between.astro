@@ -52,14 +52,20 @@
         UNIQ = [...new Set(WORD)];
 
     // ---------- glyph atlas ----------
-    const G = 64,
-        LV = 10;
+    // G (the size of one glyph cell) is matched to the size the letters have on screen
+    // in resizeCanvas, so they're drawn at about 1:1 and need no costly downscaling.
+    // LV shading levels: more levels = smaller steps in grey and size as letters turn,
+    // so they change gradually instead of popping.
+    let G = 64;
+    const LV = 24;
     const atlas = document.createElement("canvas");
-    atlas.width = G * UNIQ.length;
-    atlas.height = G * LV;
     const ax = atlas.getContext("2d");
     const FONT = (fs) => "700 " + fs + "px Inter, Helvetica, Arial, sans-serif";
+    let atlasBuilt = false;
     function buildAtlas() {
+        atlasBuilt = true;
+        atlas.width = G * UNIQ.length;
+        atlas.height = G * LV;
         ax.fillStyle = "#fff";
         ax.fillRect(0, 0, atlas.width, atlas.height);
         ax.textAlign = "center";
@@ -75,7 +81,6 @@
             );
         }
     }
-    buildAtlas();
     document.fonts
         .load(FONT(56))
         .then(buildAtlas)
@@ -92,7 +97,6 @@
         SY,
         CA,
         SA,
-        SCL,
         KEY,
         LVL,
         order,
@@ -164,7 +168,6 @@
         SY = new Float32Array(M);
         CA = new Float32Array(M);
         SA = new Float32Array(M);
-        SCL = new Float32Array(M);
         KEY = new Int16Array(M);
         LVL = new Uint8Array(M);
         order = new Uint32Array(M);
@@ -178,12 +181,15 @@
         dScale = (NB - 1) / (dmax - dmin);
     }
 
+    let dprCap = 1.5; // lowered by adapt() if the device can't keep up
+    let dpr = 1;
     function resizeCanvas() {
         if (!cv.clientWidth || !cv.clientHeight) return; // ignore hidden / zero-size layouts
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        dpr = Math.min(window.devicePixelRatio || 1, dprCap);
         W = cv.width = Math.round(cv.clientWidth * dpr);
         H = cv.height = Math.round(cv.clientHeight * dpr);
-        ctx.imageSmoothingQuality = "medium";
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "low"; // glyphs are drawn at about 1:1, so low is enough
         const pad = 0.015 * Math.min(W, H);
         sc = Math.min(
             (W - 2 * pad) / (2 * fMaxX),
@@ -191,55 +197,42 @@
         );
         ox = W / 2;
         oy = H / 2 + (sc * (fMinY + fMaxY)) / 2;
+        // one atlas cell a little larger than a letter on screen
+        const g = Math.max(16, Math.min(64, Math.ceil(DS * sc * 1.25)));
+        if (g !== G || !atlasBuilt) {
+            G = g;
+            buildAtlas();
+        }
         build();
     }
 
     // ---------- interaction state ----------
     let rot = 0,
         vel = 0.35;
-    let px = 0,
-        py = 0,
-        pa = 0,
-        paT = 0,
-        drag = false,
-        lastCX = 0,
-        moved = 0;
-    const rip = [];
-    function getPointerPosition(e) {
-        const r = cv.getBoundingClientRect(),
-            k = W / r.width;
-        return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
-    }
+    let drag = false,
+        lastCX = 0;
 
     cv.addEventListener("pointerdown", (e) => {
         cv.setPointerCapture(e.pointerId);
-        [px, py] = getPointerPosition(e);
         drag = true;
-        moved = 0;
         lastCX = e.clientX;
         cv.classList.add("drag");
     });
     cv.addEventListener("pointermove", (e) => {
-        [px, py] = getPointerPosition(e);
         if (drag) {
             const dx = e.clientX - lastCX;
             lastCX = e.clientX;
-            moved += Math.abs(dx);
             rot += dx * 0.012;
             vel = Math.max(-8, Math.min(8, vel * 0.8 + dx * 0.012 * 60 * 0.2));
         }
     });
-    function releaseDrag(e, tap) {
+    function releaseDrag() {
         if (!drag) return;
         drag = false;
         cv.classList.remove("drag");
-        if (e.pointerType !== "mouse") paT = 0;
     }
-    cv.addEventListener("pointerup", (e) => releaseDrag(e, true));
-    cv.addEventListener("pointercancel", (e) => releaseDrag(e, false));
-    cv.addEventListener("pointerleave", (e) => {
-        if (e.pointerType === "mouse") paT = 0;
-    });
+    cv.addEventListener("pointerup", releaseDrag);
+    cv.addEventListener("pointercancel", releaseDrag);
     // the wheel spins the shape; the page still scrolls, so nobody gets stuck on the animation
     cv.addEventListener(
         "wheel",
@@ -252,23 +245,10 @@
     // ---------- per-frame ----------
     let V = 0;
     function update(t, dt) {
-        pa += (paT - pa) * Math.min(1, dt * 10);
         if (!drag) {
             vel += (0.35 - vel) * Math.min(1, dt * 1.2);
             rot += vel * dt;
         }
-        for (let k = rip.length - 1; k >= 0; k--) {
-            rip[k].age += dt;
-            if (rip[k].age > 1.8) rip.splice(k, 1);
-        }
-        const mn = Math.min(W, H),
-            pr = 0.2 * mn,
-            pr2 = pr * pr,
-            rw = 0.1 * mn,
-            ramp = 0.045 * mn,
-            rspeed = 0.9 * Math.max(W, H);
-        const usePtr = pa > 0.01,
-            nr = rip.length;
         cnt.fill(0);
         const m = DS * sc * 3;
         for (const R of rings) {
@@ -286,7 +266,7 @@
                 const ca = CB[i] * co - SB[i] * so,
                     sa = SB[i] * co + CB[i] * so;
                 const pz = r * sa;
-                let sx = ox + r * ca * sc,
+                const sx = ox + r * ca * sc,
                     sy = oy - (hc - pz * sE) * sc;
                 if (sx < -m || sx > W + m || sy < -m || sy > H + m) {
                     KEY[i] = -1;
@@ -300,43 +280,11 @@
                 let dark = 0.8 * (1 - lam);
                 if (R.v > 0) dark += 0.55 * (1 - R.v);
                 dark = dark < 0 ? 0 : dark > 1 ? 1 : dark;
-                let lv = Math.sqrt(dark) * LV,
-                    s2 = 1;
-                if (usePtr) {
-                    const dx = sx - px,
-                        dy = sy - py,
-                        d2 = dx * dx + dy * dy;
-                    if (d2 < pr2) {
-                        const d = Math.sqrt(d2) + 0.001;
-                        let f = 1 - d / pr;
-                        f = f * f * pa;
-                        const push = f * pr * 0.3;
-                        sx += (dx / d) * push;
-                        sy += (dy / d) * push;
-                        s2 += 1.5 * f;
-                        lv += 4 * f;
-                    }
-                }
-                for (let k = 0; k < nr; k++) {
-                    const rp = rip[k],
-                        dx = sx - rp.x,
-                        dy = sy - rp.y,
-                        d = Math.sqrt(dx * dx + dy * dy) + 0.001;
-                    const w = (d - rp.age * rspeed) / rw;
-                    if (w > -1 && w < 1) {
-                        let e = Math.cos((w * Math.PI) / 2);
-                        e = e * e * (1 - rp.age / 1.8);
-                        sx += (dx / d) * e * ramp;
-                        sy += (dy / d) * e * ramp;
-                        s2 += 1.2 * e;
-                        lv += 4 * e;
-                    }
-                }
+                const lv = Math.sqrt(dark) * LV;
                 SX[i] = sx;
                 SY[i] = sy;
                 CA[i] = ca;
                 SA[i] = sa;
-                SCL[i] = s2;
                 LVL[i] = Math.min(LV - 1, lv | 0);
                 const key = ((pz * cE + hs - dmin) * dScale) | 0;
                 KEY[i] = key;
@@ -361,7 +309,7 @@
                 R = rings[RING[i]],
                 ca = CA[i],
                 sa = SA[i],
-                k = sc * SCL[i];
+                k = sc;
             ctx.setTransform(
                 -sa * k,
                 ca * sE * k,
@@ -384,19 +332,36 @@
         }
     }
 
-    let t0 = performance.now(),
-        last = t0;
+    // if the device can't keep up, render at a slightly lower resolution (never below 1)
+    let slowT = 0,
+        slowN = 0,
+        slowSum = 0;
+    function adapt(raw) {
+        slowSum += raw;
+        slowN++;
+        slowT += raw;
+        if (slowT < 1.5) return;
+        const avg = slowSum / slowN;
+        slowT = slowN = slowSum = 0;
+        if (avg > 0.022 && dpr > 1) {
+            dprCap = Math.max(1, dpr - 0.25);
+            resizeCanvas();
+        }
+    }
+
+    let last = performance.now(),
+        clock = 0; // animation time; only runs while the animation is playing
     // the play/stop button of the detail page adds .stop-animation when paused
     const isPaused = () => document.hidden || (section && section.querySelector(".stop-animation"));
 
-    let pausedTime = 0;
     function drawFrame(now) {
-        const dt = Math.min(0.05, (now - last) / 1000);
+        const raw = (now - last) / 1000;
+        const dt = Math.min(0.05, raw);
         last = now;
-        if (!rings || isPaused()) {
-            pausedTime += dt; // the clock stands still while paused
-        } else {
-            update((now - t0) / 1000 - pausedTime, dt);
+        if (rings && !isPaused()) {
+            if (raw < 0.5) adapt(raw);
+            clock += dt;
+            update(clock, dt);
             draw();
         }
         requestAnimationFrame(drawFrame);
