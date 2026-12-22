@@ -222,6 +222,11 @@ export const data = {
       }
     },
     {
+      title: "Input",
+      slug: "input",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Interaction",
       slug: "interaction",
       categories: ["Relation"]
