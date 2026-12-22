@@ -51,7 +51,7 @@
         let FG = "", BG = "", TXT = "", FONT = "";   // read from the CSS variables --fg, --bg, --text, --font on the wrapper
         const LINES = ["REINFORCING", "FEEDBACK"];
         let title = null;                            // {fs, lh, cy}
-        let mask = null, maskW = 0, maskH = 0;       // cells where dots may not start: the letter shapes plus some air
+        let mask = null, maskW = 0, maskH = 0;       // cells where dots may not start: 2 = a letter itself, 1 = the air around it, 0 = free
         let layer = null, lctx = null;               // canvas under this one: every full-size dot (filled or hollow) is drawn here once
         let tree = null, tctx = null;                // canvas under that: the faint family tree. The browser stacks them, so none of this is redrawn per frame
         let treeOpacity = 1, fxCap = FX_MAX, slow = 0;
@@ -141,22 +141,36 @@
             mc.font = "800 " + fs + "px " + FONT;
             mc.textAlign = "center"; mc.textBaseline = "middle";
             mc.lineJoin = "round"; mc.lineWidth = air * 2;
-            mc.fillStyle = "#fff"; mc.strokeStyle = "#fff";
+            mc.fillStyle = "#fff"; mc.strokeStyle = "#888";   // grey = the air, white = the letter itself
             LINES.forEach((l, i) => {
                 const y = cy + (i - (LINES.length - 1) / 2) * lh;
                 mc.strokeText(l, W / 2, y);    // the fat outline is the "air"
-                mc.fillText(l, W / 2, y);
+            });
+            LINES.forEach((l, i) => {
+                const y = cy + (i - (LINES.length - 1) / 2) * lh;
+                mc.fillText(l, W / 2, y);      // drawn after all outlines, so no letter is covered by a neighbour's air
             });
             const px = mc.getImageData(0, 0, maskW, maskH).data;
             mask = new Uint8Array(maskW * maskH);
-            for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4] > 100 ? 1 : 0;
+            for (let i = 0; i < mask.length; i++) { const v = px[i * 4]; mask[i] = v > 200 ? 2 : v > 100 ? 1 : 0; }
 
             titleEl.style.fontSize = fs + "px";
         }
         const isBlocked = (x, y) => {
             const ix = (x / MASK_CELL) | 0, iy = (y / MASK_CELL) | 0;
-            return ix >= 0 && iy >= 0 && ix < maskW && iy < maskH && mask[iy * maskW + ix] === 1;
+            return ix >= 0 && iy >= 0 && ix < maskW && iy < maskH && mask[iy * maskW + ix] !== 0;
         };
+        // Does the straight line between two dots run through a letter? The title is drawn on top in the
+        // background colour, so such a line would be cut off by the letter and look like it sticks out from
+        // under it. Checked every 2px: the strokes of the 800-weight title are much wider than that.
+        function crossesLetter(x1, y1, x2, y2) {
+            const dx = x2 - x1, dy = y2 - y1, steps = Math.ceil(Math.hypot(dx, dy) / 2);
+            for (let k = 1; k < steps; k++) {
+                const ix = ((x1 + dx * k / steps) / MASK_CELL) | 0, iy = ((y1 + dy * k / steps) / MASK_CELL) | 0;
+                if (ix >= 0 && iy >= 0 && ix < maskW && iy < maskH && mask[iy * maskW + ix] === 2) return true;
+            }
+            return false;
+        }
 
         function setTreeOpacity(a) {                           // the browser fades the whole tree canvas: free for us
             if (Math.abs(a - treeOpacity) < 0.01 && a !== 0 && a !== 1) return;
@@ -246,8 +260,11 @@
                 const x = X[p] + Math.cos(ang) * dd, y = Y[p] + Math.sin(ang) * dd;
                 if (isInside(x, y) && isFree(x, y)) {
                     const c = addDot(x, y, p);
-                    pushLink(X[p], Y[p], x, y);
-                    if (TREE) { pend[pendN++] = X[p]; pend[pendN++] = Y[p]; pend[pendN++] = x; pend[pendN++] = y; }
+                    // a jump over a letter (into the hole of an O, R, A...) still happens, but without a line
+                    if (!crossesLetter(X[p], Y[p], x, y)) {
+                        pushLink(X[p], Y[p], x, y);
+                        if (TREE) { pend[pendN++] = X[p]; pend[pendN++] = Y[p]; pend[pendN++] = x; pend[pendN++] = y; }
+                    }
                     pushPulse(X[p], Y[p]);
                     NEXT[p] = T + getNextDelay();
                     return c;
