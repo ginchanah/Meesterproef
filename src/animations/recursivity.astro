@@ -27,8 +27,7 @@
             s,
             maxRx = 1,
             rings = [],
-            timer = null,
-            t0 = 0;
+            timer = null;
         let atlas = null;
         const seqs = []; // [0] crisp glyphs, [1] glyphs with a baked-in soft glow
         const PAD = 6; // extra sprite margin so the glow isn't clipped
@@ -148,6 +147,8 @@
             });
         }
 
+        let dprCap = Infinity; // lowered by adapt() if the device can't keep up
+
         function resizeCanvas() {
             if (!container || !cv) return false;
             const rect = container.getBoundingClientRect();
@@ -156,9 +157,7 @@
             if (W <= 0 || H <= 0) return false;
 
             const isMobile = W < 768;
-            dpr = isMobile
-                ? Math.min(window.devicePixelRatio || 1, 1.25)
-                : Math.min(window.devicePixelRatio || 1, 1.75);
+            dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75, dprCap);
             cv.width = Math.round(W * dpr);
             cv.height = Math.round(H * dpr);
             cx = W / 2;
@@ -232,8 +231,32 @@
             return ob;
         }
 
+        // The darkening toward the edges (vignette) used to be computed and set as
+        // globalAlpha for every single letter. Now each ring is drawn at one alpha and the
+        // vignette is applied once per frame: a radial gradient that multiplies the alpha
+        // of everything drawn (destination-in). In unit space (the canvas mapped to -1..1)
+        // the old per-letter factor 1 - 0.55 * min(1, r² / 1.6) becomes 1 - 0.55 * t²
+        // over a gradient of radius sqrt(1.6); beyond it the last stop (0.45) holds.
+        let vignette = null;
+        function applyVignette() {
+            if (!vignette) {
+                vignette = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.sqrt(1.6));
+                for (let i = 0; i <= 8; i++) {
+                    const t = i / 8;
+                    vignette.addColorStop(t, `rgba(0,0,0,${1 - 0.55 * t * t})`);
+                }
+            }
+            ctx.setTransform((dpr * W) / 2, 0, 0, (dpr * H) / 2, dpr * cx, dpr * cy);
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = "destination-in";
+            ctx.fillStyle = vignette;
+            ctx.fillRect(-2, -2, 4, 4);
+            ctx.globalCompositeOperation = "source-over";
+        }
+
         function draw(t) {
             ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 1;
             ctx.clearRect(0, 0, cv.width, cv.height);
 
             const p1 = s.p1 + t * 0.35,
@@ -355,20 +378,23 @@
                             my < H + 20
                         ) {
                             const h = (sp.a * gs) / 2;
-                            const vx = (mx - W / 2) / (W / 2),
-                                vy = (my - H / 2) / (H / 2);
-                            const v =
-                                1 - 0.55 * Math.min(1, (vx * vx + vy * vy) / 1.6);
-                            let alpha = ringAlpha * v;
+                            let alpha = ringAlpha;
 
                             if (hasRipples) {
                                 const ob = getRippleGlowAt(mx, my);
-                                alpha = Math.min(1, alpha + ob * 0.22);
+                                if (ob > 0.005) {
+                                    // the glow boost was added after the vignette, so undo
+                                    // the vignette for it here (it is applied again later)
+                                    const vx = (mx - cx) / cx,
+                                        vy = (my - cy) / cy;
+                                    const v = 1 - 0.55 * Math.min(1, (vx * vx + vy * vy) / 1.6);
+                                    alpha = Math.min(1 / v, ringAlpha + (ob * 0.22) / v);
+                                    alpha = Math.round(alpha * 100) / 100;
+                                }
                             }
 
-                            const roundedAlpha = Math.round(alpha * 100) / 100;
-                            if (roundedAlpha !== currentAlpha) {
-                                ctx.globalAlpha = currentAlpha = roundedAlpha;
+                            if (alpha !== currentAlpha) {
+                                ctx.globalAlpha = currentAlpha = alpha;
                             }
 
                             const gx = ca * dpr * gs,
@@ -402,6 +428,7 @@
                     L0 = L1;
                 }
             }
+            applyVignette();
         }
 
         function generate() {
@@ -459,17 +486,41 @@
                     wordW: seqs[0].reduce((t, g) => t + g.a, 0),
                 });
             }
-            t0 = performance.now();
+            clock = 0;
             draw(0);
         }
 
+        // if the device can't keep up, render at a slightly lower resolution (never below 1)
+        let slowT = 0,
+            slowN = 0,
+            slowSum = 0;
+        function adapt(raw) {
+            slowSum += raw;
+            slowN++;
+            slowT += raw;
+            if (slowT < 1.5) return;
+            const avg = slowSum / slowN;
+            slowT = slowN = slowSum = 0;
+            if (avg > 0.022 && dpr > 1) {
+                dprCap = Math.max(1, dpr - 0.25);
+                resizeCanvas(); // only the resolution changes: the rings stay as they are
+            }
+        }
+
+        // the animation keeps its own clock, so pausing or a slow frame doesn't make it jump
+        let clock = 0,
+            lastFrame = 0;
         function runLoop(now) {
             if (!isRunning || !isVisible) {
                 animId = null;
                 return;
             }
             animId = requestAnimationFrame(runLoop);
-            draw((now - t0) / 1000);
+            const raw = lastFrame ? (now - lastFrame) / 1000 : 0;
+            lastFrame = now;
+            if (raw > 0 && raw < 0.5) adapt(raw);
+            clock += Math.min(raw, 0.05);
+            draw(clock);
         }
 
         function restart() {
