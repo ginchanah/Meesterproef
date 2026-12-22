@@ -1,0 +1,231 @@
+---
+
+---
+
+<div class="random-wrapper">
+    <canvas class="random-canvas" id="random-canvas" aria-label="Interactieve typografische animatie van het woord Random"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    // Six dice roll over the floor, each on its own way. At every edge the direction is a new
+    // decision. Each side they lie on leaves its letter behind, so a text appears that
+    // nobody planned and that slowly fades again.
+    const WORD = 'RANDOM';
+    const FAM = '"Inter", system-ui, sans-serif';
+    const canvas = document.getElementById('random-canvas');
+    const section = canvas.closest('.animation-section');
+    const ctx = canvas.getContext('2d');
+    let W = 0, H = 0, dpr = 1, T = 0;
+
+    // ---------- chance ----------
+    const r = (a, b) => a + Math.random() * (b - a);
+    const ri = (a, b) => Math.floor(r(a, b + 1));
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    const chance = p => Math.random() < p;
+    const wait = mean => -Math.log(1 - Math.random()) * mean;   // time until something unpredictable
+
+    // ---------- a die: six sides, six letters. Each side: normal, right, down ----------
+    const SIDES = [
+        [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+        [[0, 0, -1], [-1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+        [[0, 1, 0], [1, 0, 0], [0, 0, -1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    ];
+    const mul = (A, B) => A.map(row => [0, 1, 2].map(j => row[0] * B[0][j] + row[1] * B[1][j] + row[2] * B[2][j]));
+    const app = (A, v) => A.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+    function rot(ax, t) {
+        const c = Math.cos(t), s = Math.sin(t);
+        if (ax === 0) return [[1, 0, 0], [0, c, -s], [0, s, c]];
+        if (ax === 1) return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+        return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+    }
+    const grey = v => `rgb(${v},${v},${v})`;
+
+    // the letters, drawn once in a few sizes, in black and in white
+    const INK = {};
+    function ink() {
+        for (const col of ['#000', '#fff']) INK[col] = [32, 64, 128, 256, 512].map(px => [...WORD].map(ch => {
+            const c = document.createElement('canvas');
+            c.width = c.height = px;
+            const x = c.getContext('2d');
+            x.font = `800 ${px * 0.875}px ${FAM}`;
+            x.textAlign = 'center'; x.fillStyle = col;
+            x.fillText(ch, px / 2, px / 2 + px * 0.875 * 0.3636);
+            return c;
+        }));
+    }
+    const inkFor = (col, a) => INK[col][a <= 18 ? 0 : a <= 38 ? 1 : a <= 80 ? 2 : a <= 170 ? 3 : 4];
+
+    const VIEW = mul(rot(0, -0.8), rot(1, 0.52));
+    let dice = [], prints = [], a, next = 0;
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const spot = (x, y, z) => { const p = app(VIEW, [x, y, z]); return [W / 2 + p[0] * a, H / 2 + p[1] * a, p[2]]; };
+
+    function build() {
+        ink();
+        const tall = W < H * 0.8;
+        a = tall ? W * 0.072 : Math.min(W * 0.037, H * 0.064);
+        // the word lies on the floor, readable from above
+        dice = [...WORD].map((_, i) => {
+            const [n, u, v] = SIDES[i];
+            return { M: [u, n.map(x => -x), v], i: tall ? (i % 3) * 2 - (i < 3 ? 2 : 3) : i * 2 - 5, j: tall ? Math.floor(i / 3) * 3 - 1 : 0, p: 0, left: 0, delay: 0, dir: null };
+        });
+        prints = [];
+        next = T + 1.6;
+    }
+    const inside = (i, j) => {
+        const [x, y] = spot(i * 2, 0, j * 2);
+        return x > a * 1.3 && x < W - a * 1.3 && y > a * 1.5 && y < H - a * 1.3;
+    };
+    const free = (i, j, me) => !dice.some(d => d !== me && ((d.i === i && d.j === j) || (d.dir && d.i + d.dir[0] === i && d.j + d.dir[1] === j)));
+    function step(d) {
+        const open = DIRS.filter(([x, z]) => inside(d.i + x, d.j + z) && free(d.i + x, d.j + z, d));
+        if (!open.length) { d.dir = null; d.left = 0; return; }
+        // give way in the direction it was pushed, if there is one
+        const pushed = d.push && open.find(o => o[0] === d.push[0] && o[1] === d.push[1]);
+        d.dir = pushed || pick(open);
+        d.push = null; d.p = 0;
+        d.dur = 0.19 + 0.16 / (d.left + 0.6) * 0.7 + r(0, 0.04);
+    }
+    function start(d, n, delay = 0) { if (!d.left) { d.left = n; d.delay = delay; } else d.left = Math.max(d.left, n); }
+
+    let lx = null, ly = 0;
+    function down(x, y) {
+        dice.forEach(d => start(d, ri(4, 14), wait(0.1)));
+        lx = x; ly = y; next = T + 4;
+    }
+    function move(x, y) {
+        if (lx === null) { lx = x; ly = y; return; }
+        const mx = x - lx, my = y - ly;
+        if (Math.hypot(mx, my) < 6) return;
+        lx = x; ly = y;
+        for (const d of dice) {
+            const [sx, sy] = spot(d.i * 2, 0, d.j * 2);
+            if (d.left || Math.hypot(sx - x, sy - y) > a * 1.8) continue;
+            // a push: the first edge follows your hand, after that chance takes over
+            let best = -1e9;
+            for (const o of DIRS) {
+                const [ex, ey] = spot((d.i + o[0]) * 2, 0, (d.j + o[1]) * 2), dot = ((ex - sx) * mx + (ey - sy) * my) / Math.hypot(ex - sx, ey - sy);
+                if (dot > best) { best = dot; d.push = o; }
+            }
+            start(d, ri(3, 9));
+        }
+    }
+
+    function update(dt) {
+        if (T > next) {
+            if (chance(0.25)) dice.forEach(d => start(d, ri(2, 9), wait(0.3))); else start(pick(dice), ri(2, 16));
+            next = T + 0.3 + wait(0.8);
+        }
+        for (const d of dice) {
+            if (!d.left || (d.delay -= dt) > 0) continue;
+            if (!d.dir) { step(d); continue; }
+            d.p += dt / d.dur;
+            if (d.p < 1) continue;
+            d.M = mul(tilt(d.dir, 1), d.M).map(row => row.map(Math.round));
+            d.i += d.dir[0]; d.j += d.dir[1];
+            d.dir = null; d.left--;
+            stamp(d);
+            if (d.left) step(d);
+        }
+        prints = prints.filter(p => T - p.t < p.life);
+    }
+    const tilt = ([x, z], q) => x ? rot(2, x * q * Math.PI / 2) : rot(0, -z * q * Math.PI / 2);
+    function stamp(d) {
+        const s = SIDES.findIndex(([n]) => app(d.M, n)[1] > 0.5);
+        prints = prints.filter(p => p.i !== d.i || p.j !== d.j);
+        prints.push({ i: d.i, j: d.j, s, U: app(d.M, SIDES[s][1]).map(x => -x), V: app(d.M, SIDES[s][2]), t: T, life: r(16, 34) });
+    }
+
+    function draw() {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1; ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const A = a * dpr, letters = inkFor('#fff', A);
+        for (const p of prints) {
+            const age = (T - p.t) / p.life, U = app(VIEW, p.U), V = app(VIEW, p.V), [x, y] = spot(p.i * 2, 1, p.j * 2);
+            ctx.setTransform(U[0], U[1], V[0], V[1], x * dpr, y * dpr);
+            ctx.globalAlpha = 0.75 * Math.pow(1 - age, 1.2);
+            ctx.drawImage(letters[p.s], -A, -A, A * 2, A * 2);
+        }
+        ctx.globalAlpha = 1;
+        const dark = inkFor('#000', A);
+        const list = dice.map(d => {
+            let c = [d.i * 2, 0, d.j * 2], M = d.M;
+            if (d.dir) {
+                // roll over the edge it is about to land across
+                const q = d.p * d.p * (2 - d.p), R = tilt(d.dir, q), [x, z] = d.dir;
+                const o = app(R, [-x, -1, -z]);
+                c = [c[0] + x + o[0], 1 + o[1], c[2] + z + o[2]];
+                M = mul(R, d.M);
+            }
+            return { M: mul(VIEW, M), at: spot(...c) };
+        }).sort((p, q) => p.at[2] - q.at[2]);
+        for (const { M, at } of list) {
+            // here the side on top is the one that counts, so the light comes from above
+            SIDES.forEach(([n, u, v], i) => {
+                const N = app(M, n);
+                if (N[2] <= 0.01) return;
+                const U = app(M, u), V = app(M, v);
+                ctx.setTransform(U[0], U[1], V[0], V[1], at[0] * dpr + N[0] * A, at[1] * dpr + N[1] * A);
+                ctx.fillStyle = grey(Math.round(255 * Math.max(0.3, Math.min(1, 0.42 - N[1] * 0.68 + N[2] * 0.3 - N[0] * 0.12))));
+                ctx.fillRect(-A, -A, A * 2, A * 2);
+                ctx.drawImage(dark[i], -A, -A, A * 2, A * 2);
+            });
+        }
+    }
+
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    // ---------- pointer: mouse, pen and touch, relative to the canvas ----------
+    const local = e => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    canvas.addEventListener('pointerdown', e => {
+        if (!W || isPaused()) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        down(...local(e));
+    });
+    canvas.addEventListener('pointermove', e => {
+        if (!W || isPaused()) return;
+        if (e.pointerType !== 'mouse' && !e.buttons) return;
+        move(...local(e));
+    });
+
+    // ---------- loop ----------
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        W = w; H = h;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        build();
+    }
+    let last = performance.now();
+    function frame(now) {
+        const dt = Math.max(0, Math.min((now - last) / 1000, 0.033));
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        T += dt;
+        update(dt);
+        draw();
+        requestAnimationFrame(frame);
+    }
+
+    // rebuild whenever the animation area changes size (window resize, rotation),
+    // once resizing settles and only when the size actually changed
+    let rt;
+    new ResizeObserver(() => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+            if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+            setup();
+        }, 150);
+    }).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.load('800 100px "Inter"').then(setup, () => {});
+    requestAnimationFrame(frame);
+    })();
+</script>
