@@ -461,6 +461,11 @@ export const data = {
       categories: ["Control", "Relation"],
     },
     {
+      title: "Responsive Environment",
+      slug: "responsive-environment",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Silence",
       slug: "silence",
       categories: ["Relation"],

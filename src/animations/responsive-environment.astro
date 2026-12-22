@@ -1,0 +1,391 @@
+---
+
+---
+
+<div class="responsive-environment-wrapper">
+    <canvas class="responsive-environment-canvas" id="responsive-environment-canvas" aria-label="Interactieve typografische animatie van de term Responsive Environment"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    // You stand at the centre of a sphere whose inside is lined with text.
+    // Drag to look around. The sphere responds to where you are and what you do.
+    // Perception keeps changing: the same surroundings take on another shape every so often,
+    // and every tap twists them, so the letters lean over.
+    const TEXT = 'RESPONSIVE ENVIRONMENT  ';
+    const canvas = document.getElementById('responsive-environment-canvas');
+    const section = canvas.closest('.animation-section');
+    const ctx = canvas.getContext('2d');
+    const FAM = '"Inter", system-ui, sans-serif';
+
+    let W, H, dpr, F, cx, cy;
+    let glyphs = [];
+    let adv = {};
+    const S = 0.05;              // letter size (angle, radians)
+
+    // ---------- perception: the same surroundings, perceived in another shape ----------
+    // r(x, y, z): how far away the space is in each direction; tw: how much it is twisted;
+    // fov: how wide you take it in
+    const SHAPES = [
+        { r: () => 1, tw: 0, fov: 1 },                                                          // round
+        { r: (x, y, z) => 0.9 / Math.pow(x ** 6 + y ** 6 + z ** 6, 1 / 6), tw: 0, fov: 0.9 },   // a box
+        { r: (x, y, z) => 1 / Math.sqrt(x * x / 2.6 + y * y * 3.2 + z * z / 2.6), tw: 0, fov: 1.2 }, // low and wide
+        { r: (x, y, z) => 1 / Math.sqrt(x * x * 1.9 + y * y / 3 + z * z * 1.9), tw: 0, fov: 0.85 },   // tall and narrow
+        { r: (x, y, z, lat, lon) => 1 + 0.32 * Math.sin(4 * lon) * Math.cos(lat) + 0.12 * Math.sin(3 * lat), tw: 0, fov: 1 }, // folds
+        { r: (x, y, z) => 0.62 + 0.8 * y * y, tw: 0, fov: 1.1 },                                   // pinched
+        { r: (x, y, z, lat, lon) => 1 + 0.18 * Math.sin(2 * lon + 3 * lat), tw: 1.8, fov: 1.05 }    // twisted: the letters lean
+    ];
+    const morph = { a: 0, b: 0, u: 1, dur: 3, next: 3500 };
+    let mE = 1, mTw = 0, mFov = 1;
+    const TWIST = SHAPES.length - 1;
+    function perceiveAnew(now, dur, to) {
+        let n = to;
+        if (n === undefined || n === morph.b) do { n = Math.floor(Math.random() * TWIST); } while (n === morph.b);
+        if (morph.u < 0.15) return;   // let a change settle a little before the next one
+        // start from wherever perception is now, even halfway through a change
+        if (morph.u < 1) frozen = { tw: mTw, fov: mFov, e: mE, a: frozen ? (frozen.e < 0.5 ? frozen.a : frozen.b) : morph.a, b: morph.b };
+        else { frozen = null; morph.a = morph.b; }
+        morph.b = n; morph.u = 0; morph.dur = dur;
+        morph.next = now + dur * 1000 + 4500 + Math.random() * 4500;
+    }
+    let frozen = null;
+    // distance of the surface in the direction of (lat, lon), given the current perception
+    function shapeR(lat, lon) {
+        const cl = Math.cos(lat);
+        const x = cl * Math.sin(lon), y = Math.sin(lat), z = cl * Math.cos(lon);
+        const rb = SHAPES[morph.b].r(x, y, z, lat, lon);
+        let ra;
+        if (frozen) ra = SHAPES[frozen.a].r(x, y, z, lat, lon) * (1 - frozen.e) + SHAPES[frozen.b].r(x, y, z, lat, lon) * frozen.e;
+        else ra = SHAPES[morph.a].r(x, y, z, lat, lon);
+        return ra + (rb - ra) * mE;
+    }
+    // a point of the surroundings, where this perception puts it
+    function place(lat, lon, k, out) {
+        const L = lon + mTw * lat;
+        const r = k * shapeR(lat, L);
+        const cl = Math.cos(lat);
+        out[0] = r * cl * Math.sin(L);
+        out[1] = r * Math.sin(lat);
+        out[2] = r * cl * Math.cos(L);
+    }
+
+    // view
+    let yaw = 0, pitch = 0.1, vYaw = 0.04, vPitch = 0;
+    let dragging = false;
+    // the person
+    let you = null, lastInput = -1e9, youSpeed = 0;
+    let activity = 0, weatherT = 0, breath = 0;
+
+    // ---------- letters as images ----------
+    const EM = 160;
+    const WEIGHTS = [150, 330, 520, 720];
+    // every letter is pre-rendered at a few sizes, each half of the one before.
+    // when drawing, the size closest to (just above) what lands on screen is used, so a big
+    // image is never shrunk down to a few pixels in one go: that is what made letters blocky.
+    // the smaller versions are made by halving the bigger ones (averaging pixels) rather than
+    // by drawing tiny text: tiny text loses its thinnest strokes, halving keeps them as grey.
+    const MIPS = 5;
+    const ALIGN = 1 << (MIPS - 1);   // sizes divisible by this halve without rounding
+    let sprites = {};
+    function halve(src) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, src.width / 2);
+        c.height = Math.max(1, src.height / 2);
+        const x = c.getContext('2d');
+        x.imageSmoothingEnabled = true;
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(src, 0, 0, c.width, c.height);
+        return c;
+    }
+    function buildSprites() {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.font = `700 100px ${FAM}`;
+        adv = {};
+        for (const ch of TEXT) if (!(ch in adv)) adv[ch] = (ctx.measureText(ch).width + 8) / 100;
+        sprites = {};
+        for (const ch of new Set(TEXT)) {
+        sprites[ch] = WEIGHTS.map(w => {
+            const c = document.createElement('canvas');
+            const sw = Math.ceil((adv[ch] * EM * 1.05 + 2) / ALIGN) * ALIGN;
+            const sh = Math.ceil((EM * 0.8) / ALIGN) * ALIGN;
+            c.width = sw; c.height = sh;
+            const x = c.getContext('2d');
+            x.font = `${w} ${EM}px ${FAM}`;
+            x.fillStyle = '#fff';   // inverted: white letters on black
+            x.textAlign = 'center';
+            x.textBaseline = 'alphabetic';
+            x.fillText(ch, sw / 2, sh / 2 + EM * 0.364);
+            const mips = [c];
+            for (let m = 1; m < MIPS; m++) mips.push(halve(mips[m - 1]));
+            return { w: sw, h: sh, mips };
+        });
+        }
+    }
+
+    // ---------- the sphere ----------
+    function build() {
+        glyphs = [];
+        const ringGap = S * 1.45;
+        const maxLat = 1.32;
+        for (let lat = -maxLat; lat <= maxLat + 1e-6; lat += ringGap) {
+        const circ = Math.PI * 2 * Math.cos(lat);
+        // fit a whole number of repeats of the text around each ring
+        const unit = [...TEXT].reduce((a, ch) => a + adv[ch] * S, 0);
+        const reps = Math.max(1, Math.round(circ / unit));
+        const scale = circ / (reps * unit);
+        let lon = Math.random() * Math.PI * 2;
+        for (let r = 0; r < reps; r++) {
+            for (const ch of TEXT) {
+            const a = adv[ch] * S * scale;
+            const L = lon + (a / 2) / Math.cos(lat);
+            glyphs.push({ ch, lat, lon: L, drift: 0, heat: 0, f: 0, z: 0 });
+            lon += a / Math.cos(lat);
+            }
+        }
+        }
+    }
+
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        W = w; H = h;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        cx = W / 2; cy = H / 2;
+        F = Math.max(W, H) * 0.42;
+        buildSprites();
+        build();
+    }
+
+    // ---------- projection ----------
+    let cyw, syw, cpt, spt;
+    function toCam(x, y, z, out) {
+        const x1 = x * cyw - z * syw;
+        const z1 = x * syw + z * cyw;
+        const y2 = y * cpt - z1 * spt;
+        const z2 = y * spt + z1 * cpt;
+        out[0] = cx + F * mFov * x1 / z2;
+        out[1] = cy - F * mFov * y2 / z2;
+        return z2;
+    }
+
+    // ---------- input ----------
+    // pointer position measured against the canvas, since it sits inside the page
+    function local(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    let lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
+    function mark(p) {
+        const now = performance.now();
+        if (you) {
+        const d = Math.hypot(p.x - you.x, p.y - you.y);
+        youSpeed = youSpeed * 0.8 + d / Math.max(0.016, (now - lastInput) / 1000) * 0.2;
+        }
+        you = { x: p.x, y: p.y };
+        lastInput = now;
+    }
+    canvas.addEventListener('pointerdown', e => {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const p = local(e);
+        dragging = true; canvas.classList.add('drag');
+        lastX = p.x; lastY = p.y;
+        downX = p.x; downY = p.y; downT = performance.now();
+        vYaw = 0; vPitch = 0;
+        mark(p);
+    });
+    canvas.addEventListener('pointermove', e => {
+        const p = local(e);
+        if (dragging) {
+        const k = 1.6 / F;
+        const dx = p.x - lastX, dy = p.y - lastY;
+        yaw -= dx * k; pitch += dy * k;
+        pitch = Math.max(-1.1, Math.min(1.1, pitch));
+        vYaw = -dx * k * 60; vPitch = dy * k * 60;
+        lastX = p.x; lastY = p.y;
+        }
+        mark(p);
+    });
+    const end = e => {
+        const p = local(e);
+        // a tap, not a drag: you perceive the space in another way
+        if (dragging && e.type === 'pointerup' && Math.hypot(p.x - downX, p.y - downY) < 10 && performance.now() - downT < 400) perceiveAnew(performance.now(), 1.8, TWIST);
+        dragging = false; canvas.classList.remove('drag');
+        if (e.pointerType !== 'mouse' || e.type === 'pointerleave') you = null;
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointerleave', end);
+
+    // ---------- update ----------
+    function update(dt, now) {
+        weatherT += dt;
+        // perception shifts by itself too, now and then
+        if (now > morph.next) perceiveAnew(now, 3.5);
+        if (morph.u < 1) morph.u = Math.min(1, morph.u + dt / morph.dur);
+        const u = morph.u;
+        mE = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        const twA = frozen ? frozen.tw : SHAPES[morph.a].tw;
+        mTw = twA + (SHAPES[morph.b].tw - twA) * mE;
+        mFov = 1;   // no zoom: only the shape changes
+        if (morph.u >= 1) { frozen = null; morph.a = morph.b; mE = 1; }
+        const present = you && now - lastInput < 4000;
+
+        if (!dragging) {
+        // momentum, then the environment slowly turns by itself
+        const idle = now - lastInput > 3000;
+        const targetYaw = idle ? 0.05 : 0;
+        vYaw += (targetYaw - vYaw) * (1 - Math.pow(0.25, dt));
+        vPitch *= Math.pow(0.1, dt);
+        yaw += vYaw * dt;
+        pitch += vPitch * dt;
+        if (idle) pitch += (Math.sin(weatherT * 0.1) * 0.25 - pitch) * dt * 0.2;
+        pitch = Math.max(-1.1, Math.min(1.1, pitch));
+        }
+        cyw = Math.cos(yaw); syw = Math.sin(yaw);
+        cpt = Math.cos(pitch); spt = Math.sin(pitch);
+
+        youSpeed *= Math.pow(0.1, dt);
+        const target = present ? 0.3 + 0.7 * Math.min(1, youSpeed / 1500) : 0;
+        activity += (target - activity) * (1 - Math.pow(target > activity ? 0.15 : 0.5, dt));
+        breath += dt * (0.5 + activity * 2);
+
+        for (const g of glyphs) g.heat *= Math.pow(0.85, dt);
+    }
+
+    // ---------- draw ----------
+    const P = [0, 0, 0], Q = [0, 0, 0], N = [0, 0, 0], A = [0, 0], B = [0, 0], C = [0, 0];
+    function grey(v) { const c = Math.round(Math.max(0, Math.min(255, v))); return `rgb(${c},${c},${c})`; }
+
+    function draw(now) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = 1;
+        // inverted: black background that lightens slightly when the space is busy
+        ctx.fillStyle = grey(activity * 22);
+        ctx.fillRect(0, 0, W, H);
+        ctx.imageSmoothingQuality = 'low';
+
+        const present = you && now - lastInput < 4000;
+        const R2 = Math.pow(Math.min(W, H) * 0.2, 2);
+        const wx = cx + Math.sin(weatherT * 0.17) * W * 0.4;
+        const wy = cy + Math.sin(weatherT * 0.11 + 2) * H * 0.4;
+        const RW2 = Math.pow(Math.max(W, H) * 0.25, 2);
+        const wk = present ? 0.25 : 0.5;
+        const baseR = 1 + activity * 0.12;   // the whole space widens when it is busy
+
+        // first pass: where is each letter now, and how much does it respond?
+        const vis = [];
+        for (const g of glyphs) {
+        place(g.lat, g.lon, 1, P);
+        const z = toCam(P[0], P[1], P[2], A);
+        if (z < 0.08) continue;
+        if (A[0] < -W * 0.3 || A[0] > W * 1.3 || A[1] < -H * 0.3 || A[1] > H * 1.3) continue;
+        let f = 0;
+        if (present) {
+            const dx = A[0] - you.x, dy = A[1] - you.y;
+            f = Math.exp(-(dx * dx + dy * dy) / R2);
+        }
+        const ddx = A[0] - wx, ddy = A[1] - wy;
+        f = Math.max(f, Math.exp(-(ddx * ddx + ddy * ddy) / RW2) * wk);
+        if (present) g.heat = Math.min(1, g.heat + f * 0.05);
+        g.f += (Math.max(f, g.heat * 0.8) - g.f) * 0.2;
+        vis.push(g);
+        }
+
+        // second pass: draw, with the responding parts of the sphere pushed further away
+        const items = [];
+        for (const g of vis) {
+        const e = g.f;
+        const wave = Math.sin(breath + g.lat * 3 + g.lon * 2) * 0.015;
+        const r = baseR * (1 + e * 0.55 + wave);
+        place(g.lat, g.lon, r, P);
+        const z = toCam(P[0], P[1], P[2], A);
+        if (z < 0.08) continue;
+        g.z = z;
+        items.push(g);
+        }
+        items.sort((a, b) => b.z - a.z);
+
+        const baseG = 50 + activity * 40;
+        for (const g of items) {
+        const e = g.f;
+        const wave = Math.sin(breath + g.lat * 3 + g.lon * 2) * 0.015;
+        const r = baseR * (1 + e * 0.55 + wave);
+        const cl = Math.cos(g.lat);
+        // local frame on the surface, whatever its shape: east (reading direction) and north (letter up)
+        place(g.lat, g.lon, r, P);
+        place(g.lat, g.lon + 0.01 / cl, r, Q);
+        place(g.lat + 0.01, g.lon, r, N);
+        let ex = Q[0] - P[0], ey = Q[1] - P[1], ez = Q[2] - P[2];
+        let nx = N[0] - P[0], ny = N[1] - P[1], nz = N[2] - P[2];
+        const el = Math.hypot(ex, ey, ez) || 1, nl = Math.hypot(nx, ny, nz) || 1;
+        const s = S * Math.hypot(P[0], P[1], P[2]) * (1 + e * 0.2);
+        ex /= el; ey /= el; ez /= el; nx /= nl; ny /= nl; nz /= nl;
+        toCam(P[0], P[1], P[2], A);
+        toCam(P[0] + ex * s, P[1] + ey * s, P[2] + ez * s, B);
+        toCam(P[0] + nx * s, P[1] + ny * s, P[2] + nz * s, C);
+
+        // letters that respond more are drawn stronger
+        const level = Math.min(1, (baseG + e * 205) / 255);
+        const k = dpr / EM;
+        const spr = sprites[g.ch][Math.min(3, Math.round(e * 3))];
+        // the letter's size on screen in device pixels (between its width and height,
+        // since letters at a grazing angle are squeezed along one side)
+        const onScreen = Math.sqrt(Math.hypot(B[0] - A[0], B[1] - A[1]) * Math.hypot(C[0] - A[0], C[1] - A[1])) * dpr;
+        let m = 0;
+        while (m < MIPS - 1 && EM / (1 << (m + 1)) >= onScreen) m++;
+        ctx.setTransform((B[0] - A[0]) * k, (B[1] - A[1]) * k, -(C[0] - A[0]) * k, -(C[1] - A[1]) * k, A[0] * dpr, A[1] * dpr);
+        ctx.globalAlpha = level;
+        ctx.drawImage(spr.mips[m], -spr.w / 2, -spr.h / 2, spr.w, spr.h);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // if the device can't keep up, render at a slightly lower resolution
+    let slowT = 0, slowN = 0, slowSum = 0;
+    function adapt(rawDt) {
+        slowSum += rawDt; slowN++; slowT += rawDt;
+        if (slowT < 1.5) return;
+        const avg = slowSum / slowN;
+        slowT = 0; slowN = 0; slowSum = 0;
+        // never below 1: under that the letters turn visibly blocky
+        if (avg > 0.022 && dpr > 1) {
+        dpr = Math.max(1, dpr - 0.25);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        }
+    }
+
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    let last = performance.now();
+    function frame(now) {
+        const raw = (now - last) / 1000;
+        const dt = Math.min(raw, 0.05);
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        if (raw < 0.5) adapt(raw);
+        update(dt, now);
+        draw(now);
+        requestAnimationFrame(frame);
+    }
+
+    // rebuild whenever the animation area changes size (window resize, rotation),
+    // once resizing settles, and only when the size actually changed
+    let rt;
+    new ResizeObserver(() => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+        if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+        setup();
+        }, 100);
+    }).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.ready.then(setup);
+    requestAnimationFrame(frame);
+    })();
+</script>
