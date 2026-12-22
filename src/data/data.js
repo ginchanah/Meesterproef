@@ -545,6 +545,11 @@ export const data = {
       categories: [""], // TODO: add the categories
     },
     {
+      title: "Vanishing Point",
+      slug: "vanishing-point",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Layout Demo",
       slug: "layout-demo",
       categories: [""],

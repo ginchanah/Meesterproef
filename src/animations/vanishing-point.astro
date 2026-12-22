@@ -1,0 +1,317 @@
+---
+
+---
+
+<div class="vanishing-point-wrapper">
+    <canvas class="vanishing-point-canvas" id="vanishing-point-canvas" aria-label="Interactieve typografische animatie van het woord Vanishing Point"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    // Tube: the space behind the word is a long round tube receding into the point.
+    // Its walls are lined with the word itself, written into the depth and flowing toward you.
+    // One point orders the whole space. Every letter recedes all the way into it: the front
+    // stays visible, everything behind it is pulled into the point and disappears there.
+    // Move the point and the same word is ordered differently: other sides appear, others vanish.
+    const FAM = '"Inter", system-ui, sans-serif';
+    const WEIGHT = 250;
+    const canvas = document.getElementById('vanishing-point-canvas');
+    const section = canvas.closest('.animation-section');
+    const ctx = canvas.getContext('2d');
+    const sprite = document.createElement('canvas');
+    const ext = document.createElement('canvas');
+    const ectx = ext.getContext('2d');
+    const sctx = sprite.getContext('2d');
+
+    let W, H, dpr, fs, lines, box, Rs, wallFs, wallLen, padEm, midEm;
+    const WALL = 'VANISHING POINT   ';
+    const ROWS = 30;
+    const SIZES = 6, SQUEEZES = 6;
+    const glyphs = [];
+    const LEVELS = 18;
+    const tints = [];
+
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        W = w; H = h;
+        dpr = Math.min(window.devicePixelRatio || 1, Math.min(W, H) < 600 ? 1.5 : 2);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ext.width = Math.ceil(W * dpr * 0.5);
+        ext.height = Math.ceil(H * dpr * 0.5);
+
+        const portrait = W / H < 0.9;
+        lines = portrait ? ['VANISHING', 'POINT'] : ['VANISHING POINT'];
+        ctx.font = `${WEIGHT} 100px ${FAM}`;
+        const widest = Math.max(...lines.map(l => ctx.measureText(l).width)) / 100;
+        fs = Math.min((W * (portrait ? 0.84 : 0.62)) / widest, (H * (portrait ? 0.3 : 0.18)) / lines.length);
+        const lh = fs * 0.98;
+
+        // the word, rendered once; every layer of depth is this same image, scaled toward the point.
+        const tw = widest * fs;
+        const th = lh * (lines.length - 1) + fs * 1.1;
+        box = { x: W / 2 - tw / 2 - fs * 0.1, y: H / 2 - th / 2, w: tw + fs * 0.2, h: th };
+        sprite.width = Math.ceil(box.w * dpr);
+        sprite.height = Math.ceil(box.h * dpr);
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.clearRect(0, 0, box.w, box.h);
+        sctx.font = `${WEIGHT} ${fs}px ${FAM}`;
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'middle';
+        sctx.fillStyle = '#fff';
+        lines.forEach((l, i) => {
+        const y = th / 2 + (i - (lines.length - 1) / 2) * lh;
+        sctx.fillText(l, box.w / 2, y);
+        });
+
+        // the same word in a few greys, opaque, for the receding sides
+        tints.length = 0;
+        for (let i = 0; i < LEVELS; i++) {
+        const c = document.createElement('canvas');
+        c.width = sprite.width; c.height = sprite.height;
+        const x = c.getContext('2d');
+        x.drawImage(sprite, 0, 0);
+        x.globalCompositeOperation = 'source-in';
+        const g = Math.round(6 + 72 * Math.pow(i / (LEVELS - 1), 1.5));
+        x.fillStyle = `rgb(${g},${g},${g})`;
+        x.fillRect(0, 0, c.width, c.height);
+        tints.push(c);
+        }
+
+        // the tube: its mouth is a circle around the canvas, its walls carry the word
+        Rs = Math.hypot(W, H) / 2;
+        wallFs = (Math.PI * 2 * Rs / ROWS) * 0.62;
+        // each letter is pre-rendered at several sizes and several horizontal squeezes.
+        // when drawing, the version closest to (just above) the size on screen is used, so the
+        // browser never shrinks a big image down to a few pixels: that shrinking is what flickers.
+        // the smaller versions are made by halving the bigger ones (averaging pixels) rather than
+        // by drawing tiny text: tiny text loses its thinnest strokes, halving keeps them as grey.
+        glyphs.length = 0;
+        const gfs = Math.min(wallFs, 160) * dpr;            // largest size, in device pixels
+        const pad = Math.ceil(gfs * 0.08);                  // room for strokes that overhang
+        const H0 = Math.ceil(gfs * 1.2);
+        padEm = pad / gfs; midEm = (H0 / 2) / gfs;
+        const half = (src, fx, fy) => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.ceil(src.width / fx));
+        c.height = Math.max(1, Math.ceil(src.height / fy));
+        const x = c.getContext('2d');
+        x.imageSmoothingEnabled = true;
+        x.drawImage(src, 0, 0, src.width / fx, src.height / fy);
+        return c;
+        };
+        const gctx = document.createElement('canvas').getContext('2d');
+        gctx.font = `${WEIGHT} 100px ${FAM}`;
+        const cache = {};
+        for (const ch of WALL) {
+        const adv = gctx.measureText(ch).width / 100;     // advance, in em
+        if (!ch.trim()) { glyphs.push({ w: adv, blank: true }); continue; }
+        if (!cache[ch]) {
+            const base = document.createElement('canvas');
+            base.width = Math.ceil(adv * gfs) + pad * 2;
+            base.height = H0;
+            const x = base.getContext('2d');
+            x.font = `${WEIGHT} ${gfs}px ${FAM}`;
+            x.textBaseline = 'middle';
+            x.fillStyle = '#fff';
+            x.fillText(ch, pad, H0 / 2);
+            const mips = [];
+            let sizeImg = base;
+            for (let k = 0; k < SIZES; k++) {
+            if (k > 0) sizeImg = half(sizeImg, 2, 2);
+            const size = gfs / Math.pow(2, k);
+            const row = [];
+            let img = sizeImg;
+            for (let j = 0; j < SQUEEZES; j++) {
+                if (j > 0) img = half(img, 2, 1);
+                const sq = 1 / Math.pow(2, j);
+                row.push({ c: img, ew: img.width / (size * sq), eh: img.height / size, px: adv * size * sq });
+            }
+            mips.push({ row, px: size * 1.2 });
+            }
+            cache[ch] = mips;
+        }
+        glyphs.push({ w: adv, mips: cache[ch], blank: false });
+        }
+        wallLen = glyphs.reduce((a, g) => a + g.w, 0) * wallFs / Rs;   // one word, in depth units
+
+        if (!vp.init) { vp.x = vp.tx = W * 0.6; vp.y = vp.ty = H * 0.42; vp.init = true; }
+    }
+
+    // ---------- the point ----------
+    const vp = { x: 0, y: 0, tx: 0, ty: 0, init: false };
+    let lastInput = -1e9;
+
+    // ---------- input ----------
+    const touches = new Map();
+
+    // pointer position measured against the canvas, since it sits inside the page
+    function local(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+
+    canvas.addEventListener('pointerdown', e => {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const p = local(e);
+        touches.set(e.pointerId, p);
+        lastInput = performance.now();
+        if (touches.size === 1) { vp.tx = p.x; vp.ty = p.y; }
+    });
+    canvas.addEventListener('pointermove', e => {
+        const p = local(e);
+        const tp = touches.get(e.pointerId);
+        if (tp) { tp.x = p.x; tp.y = p.y; }
+        if (e.pointerType === 'mouse' || tp) {
+        vp.tx = p.x; vp.ty = p.y;
+        lastInput = performance.now();
+        }
+    });
+    const up = e => {
+        touches.delete(e.pointerId);
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+
+    // ---------- update ----------
+    let t = 0;
+    function update(dt, now) {
+        t += dt;
+        if (now - lastInput > 4000) {
+        // without you, the point wanders and the space keeps being reordered
+        vp.tx = W * (0.5 + 0.3 * Math.sin(t * 0.13));
+        vp.ty = H * (0.5 + 0.3 * Math.sin(t * 0.089 + 1.1));
+        }
+        // the point stays inside the tube
+        const dx = vp.tx - W / 2, dy = vp.ty - H / 2, dd = Math.hypot(dx, dy), lim = Rs * 0.8;
+        if (dd > lim) { vp.tx = W / 2 + dx / dd * lim; vp.ty = H / 2 + dy / dd * lim; }
+        const f = 1 - Math.pow(now - lastInput > 4000 ? 0.5 : 0.0008, dt);
+        vp.x += (vp.tx - vp.x) * f;
+        vp.y += (vp.ty - vp.y) * f;
+    }
+
+    // ---------- draw ----------
+    function draw() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, W, H);
+
+        // the space behind: a round tube, its mouth a circle around the canvas, receding into
+        // the point. Along its walls the word is written into the depth, row after row,
+        // each letter squeezed by perspective, flowing out of the point toward you.
+        const cx = W / 2, cy = H / 2;
+        const flow = t * 0.25;
+        const ZMAX = 14;   // the words run deep into the tube, until they are too small to see
+        for (let r = 0; r < ROWS; r++) {
+        const a = (r / ROWS) * Math.PI * 2;
+        const qx = cx + Math.cos(a) * Rs, qy = cy + Math.sin(a) * Rs;   // where this row meets the mouth
+        const dx = vp.x - qx, dy = vp.y - qy;
+        const L = Math.hypot(dx, dy) || 1;
+        const ux = dx / L, uy = dy / L;      // along the wall, into the depth
+        const vx = -uy, vy = ux;             // across the wall
+        // each row starts at a different place in the word, so the columns don't line up
+        let z = -((flow + r * 0.61 * wallLen / ROWS * 7) % wallLen);
+        let gi = 0;
+        while (z < ZMAX) {
+            const g = glyphs[gi];
+            const dz = g.w * wallFs / Rs;
+            const z2 = z + dz;
+            if (z2 > 0) {
+            const s1 = 1 / (1 + Math.max(z, 0)), s2 = 1 / (1 + z2);
+            const along = L * (s1 - s2);                 // the letter's length on screen
+            if (along < 0.5) break;               // thinner than a pixel: the rest vanishes into the point
+            const sm = (s1 + s2) / 2;
+            const across = wallFs * sm;                  // its height on screen
+            const px = vp.x - dx * s1, py = vp.y - dy * s1;
+            if (g.blank) { z = z2; gi = (gi + 1) % glyphs.length; continue; }
+            ctx.globalAlpha = Math.min(1, z2 / dz) * 0.55 * Math.pow(sm, 0.5) * Math.min(1, (along - 0.5) / 3);
+            // pick the pre-rendered size and squeeze closest to what lands on screen
+            const hp = across * dpr, wp = along * dpr;
+            let k = 0;
+            while (k < SIZES - 1 && g.mips[k + 1].px >= hp) k++;
+            const row = g.mips[k].row;
+            let j = 0;
+            while (j < SQUEEZES - 1 && row[j + 1].px >= wp) j++;
+            const m = row[j];
+            const kx = along / g.w, ky = across / 1.2;   // em -> screen px
+            ctx.setTransform(dpr * ux * kx, dpr * uy * kx, dpr * vx * ky, dpr * vy * ky, dpr * px, dpr * py);
+            ctx.drawImage(m.c, -padEm, -midEm, m.ew, m.eh);
+
+            }
+            z = z2;
+            gi = (gi + 1) % glyphs.length;
+        }
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // rings of the tube, sliding forward
+        ctx.lineWidth = 0.6;
+        const ph = (t * 0.3) % 1;
+        for (let i = 24; i >= 1; i--) {
+        const z = (i - ph) * 0.5;
+        const s = 1 / (1 + z);
+        const near = Math.max(0, 1 - z / 12);
+        ctx.strokeStyle = '#3a3a3a';
+        ctx.globalAlpha = Math.min(1, near * 4) * Math.min(1, z / 0.5) * 0.7;
+        ctx.beginPath();
+        ctx.arc(vp.x + (cx - vp.x) * s, vp.y + (cy - vp.y) * s, Rs * s, 0, Math.PI * 2);
+        ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // depth: layers of the same word, scaled all the way into the point,
+        // from the point itself (black) to just behind the front (grey).
+        // drawn at half resolution: the sides stay soft, the front stays sharp
+        const er = dpr * 0.5;
+        ectx.setTransform(1, 0, 0, 1, 0, 0);
+        ectx.clearRect(0, 0, ext.width, ext.height);
+        // thin letters need many thin slices, or the steps between them show
+        const N = 260;
+        for (let i = 1; i < N; i++) {
+        const k = i / N;
+        const s = Math.pow(k, 0.8);
+        const lvl = Math.min(LEVELS - 1, Math.floor(k * LEVELS));
+        ectx.setTransform(er * s, 0, 0, er * s, er * (1 - s) * vp.x, er * (1 - s) * vp.y);
+        ectx.drawImage(tints[lvl], box.x, box.y, box.w, box.h);
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(ext, 0, 0, canvas.width, canvas.height);
+
+        // what stays visible: the front
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.drawImage(sprite, box.x, box.y, box.w, box.h);
+    }
+
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    let last = performance.now();
+    function frame(now) {
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        update(dt, now);
+        draw();
+        requestAnimationFrame(frame);
+    }
+
+    // rebuild whenever the animation area changes size (window resize, rotation).
+    // setup is heavy (it pre-renders every letter), so wait until resizing settles
+    // and skip it when the size didn't actually change.
+    let rt;
+    new ResizeObserver(() => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+        if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+        setup();
+        }, 120);
+    }).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.load(`${WEIGHT} 100px "Inter"`).then(setup, () => {});
+    requestAnimationFrame(frame);
+    })();
+</script>
