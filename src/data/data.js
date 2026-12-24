@@ -376,6 +376,11 @@ export const data = {
       categories: ["Space"],
     },
     {
+      title: "Mediator",
+      slug: "mediator",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Neutrum",
       slug: "neutrum",
       categories: ["Relation"]

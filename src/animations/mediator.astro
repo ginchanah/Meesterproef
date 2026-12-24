@@ -1,0 +1,198 @@
+---
+
+---
+
+<div class="mediator-wrapper">
+    <canvas class="mediator-canvas" id="mediator-canvas" aria-label="Interactieve typografische animatie van het woord Mediator"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    // One word, lying still, and a handful of glass balls in front of it. Each ball looks at the same word
+    // in its own way: upside down, mirrored, on its side, from very close, from very far.
+    // Where two balls overlap, one looks through the eyes of the other.
+    const FAM = '"Inter", system-ui, sans-serif';
+    const canvas = document.getElementById('mediator-canvas');
+    const section = canvas.closest('.animation-section');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+    if (!gl) return; // no WebGL2: leave the plain white wrapper
+
+    function program(vs, fs) {
+        const p = gl.createProgram();
+        for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src); gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+            gl.attachShader(p, s);
+        }
+        gl.linkProgram(p); gl.useProgram(p);
+        return p;
+    }
+    // one big triangle that covers the whole viewport
+    const COVER = 'out vec2 uv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); uv = p; gl_Position = vec4(p, 0., 1.); }';
+    let W = 0, H = 0, dpr = 1, T = 0;
+    // how each ball sees: size on screen, how much it takes in, turned by, mirrored
+    const KIND = [
+        [1.00, -0.80, 0, 1], [0.78, 3.40, 0.0, 1], [0.86, 0.62, 0.0, 1], [0.66, 1.15, Math.PI / 2, 1],
+        [0.60, 0.95, 0, -1], [0.46, 5.50, 0.5, 1], [0.38, -2.2, 0.3, 1]
+    ];
+    const n = KIND.length;
+    let balls = [], tex = null, grabbed = null;
+
+    const prog = program(COVER, `
+        in vec2 uv; out vec4 col;
+        uniform sampler2D page; uniform vec2 size; uniform vec3 ball[${n}]; uniform vec3 kind[${n}]; uniform float px;
+        float look(vec2 p) {
+            float flip = 0., wide = 1., dim = 1.;
+            for (int i = ${n - 1}; i >= 0; i--) {
+                vec2 d = p - ball[i].xy; float R = ball[i].z, r = length(d) / R;
+                if (r >= 1.) continue;
+                float z = sqrt(1. - r * r), bend = 1. / (.3 + .7 * z), m = kind[i].x * bend;
+                float c = cos(kind[i].y), s = sin(kind[i].y);
+                d = vec2(d.x * kind[i].z, d.y);
+                d = mat2(c, s, -s, c) * d;
+                p = ball[i].xy + d * m;
+                wide *= max(abs(m) * bend, .3);
+                dim *= mix(.45, 1., smoothstep(0., .55, z));
+                flip = 1. - flip;
+            }
+            float ink = textureLod(page, p / size, max(0., log2(wide))).r;
+            return (flip > .5 ? ink : 1. - ink) * (flip > .5 ? dim : 1.) + (flip > .5 ? .0 : (dim - 1.) * .55);
+        }
+        void main() {
+            vec2 p = vec2(uv.x * .5 + .5, .5 - uv.y * .5) * size;
+            float g = look(p + vec2(-.125, -.375) * px) + look(p + vec2(.375, -.125) * px) + look(p + vec2(.125, .375) * px) + look(p + vec2(-.375, .125) * px);
+            col = vec4(vec3(clamp(g / 4., 0., 1.)), 1.);
+        }`);
+
+    function build() {
+        const wide = W / H;
+        const lines = wide > 1.25 ? ['MEDI', 'ATOR'] : wide > 0.75 ? ['MED', 'IAT', 'OR'] : ['ME', 'DI', 'AT', 'OR'];
+        const m = document.createElement('canvas'); m.width = canvas.width; m.height = canvas.height;
+        const c = m.getContext('2d');
+        c.fillStyle = '#000'; c.fillRect(0, 0, m.width, m.height); c.fillStyle = '#fff';
+        const rh = m.height / lines.length;
+        lines.forEach((t, i) => {
+            c.font = `800 200px ${FAM}`;
+            const b = c.measureText(t), tw = b.actualBoundingBoxRight + b.actualBoundingBoxLeft;
+            const sy = rh * 0.86 / 145.5, sx = m.width * 0.96 / tw;
+            c.setTransform(sx, 0, 0, sy, m.width * 0.02 + b.actualBoundingBoxLeft * sx, i * rh + rh * 0.93);
+            c.fillText(t, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
+        });
+        if (tex) gl.deleteTexture(tex);
+        tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        const R = Math.sqrt(W * H) * 0.215;
+        const old = balls;
+        balls = KIND.map((k, i) => old[i] ? { ...old[i], r: R * k[0], x: Math.min(W, old[i].x), y: Math.min(H, old[i].y) } : {
+            r: R * k[0], x: W * [0.27, 0.74, 0.55, 0.12, 0.9, 0.45, 0.63][i], y: H * [0.4, 0.3, 0.76, 0.8, 0.78, 0.14, 0.5][i], vx: 0, vy: 0, seed: i * 1.9
+        });
+        grabbed = null; // the old object is gone after a rebuild
+    }
+
+    function hit(x, y) { for (let i = n - 1; i >= 0; i--) if (Math.hypot(balls[i].x - x, balls[i].y - y) < balls[i].r) return balls[i]; return null; }
+    function down(x, y) {
+        grabbed = hit(x, y);
+        if (!grabbed) for (const b of balls) { const d = Math.hypot(x - b.x, y - b.y) || 1; b.vx += (x - b.x) / d * 260; b.vy += (y - b.y) / d * 260; }
+    }
+    function move(x, y, dx, dy, pressed) {
+        if (pressed && grabbed) { grabbed.x += dx; grabbed.y += dy; grabbed.vx = grabbed.vx * 0.6 + dx * 24; grabbed.vy = grabbed.vy * 0.6 + dy * 24; return; }
+        const b = hit(x, y);
+        if (b) { b.vx += dx * 1.6; b.vy += dy * 1.6; }
+    }
+    function up() { grabbed = null; }
+
+    function update(dt) {
+        const pace = Math.sqrt(W * H) * 0.055;
+        balls.forEach(b => {
+            if (b === grabbed) return;
+            const f = Math.pow(0.35, dt);
+            b.vx = b.vx * f + pace * Math.cos(T * 0.23 + b.seed * 3) * (1 - f); b.vy = b.vy * f + pace * Math.sin(T * 0.29 + b.seed * 2) * (1 - f);
+            // they keep some room for each other and stay in view
+            balls.forEach(o => {
+                if (o === b) return;
+                const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy) || 1, gap = (b.r + o.r) * 0.86 - d;
+                if (gap > 0) { b.vx += dx / d * gap * 1.1 * dt; b.vy += dy / d * gap * 1.1 * dt; }
+            });
+            const m = b.r * 0.55;
+            if (b.x < m) b.vx += (m - b.x) * 4 * dt; if (b.x > W - m) b.vx -= (b.x - W + m) * 4 * dt;
+            if (b.y < m) b.vy += (m - b.y) * 4 * dt; if (b.y > H - m) b.vy -= (b.y - H + m) * 4 * dt;
+            b.x += b.vx * dt; b.y += b.vy * dt;
+        });
+    }
+
+    const loc = {};
+    const u = s => loc[s] || (loc[s] = gl.getUniformLocation(prog, s));
+    function draw() {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform2f(u('size'), W, H); gl.uniform1f(u('px'), 1 / dpr);
+        gl.uniform3fv(u('ball'), balls.flatMap(b => [b.x, b.y, b.r]));
+        gl.uniform3fv(u('kind'), KIND.flatMap((k, i) => [k[1], k[2] + 0.12 * Math.sin(T * 0.4 + i), k[3]]));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    // ---------- pointer: mouse, pen and touch, relative to the canvas ----------
+    let pX = 0, pY = 0;
+    const local = e => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    canvas.addEventListener('pointerdown', e => {
+        if (!W || isPaused()) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        [pX, pY] = local(e);
+        down(pX, pY);
+        if (grabbed) canvas.classList.add('drag');
+    });
+    canvas.addEventListener('pointermove', e => {
+        if (!W || isPaused()) return;
+        if (e.pointerType !== 'mouse' && !e.buttons) return;
+        const [x, y] = local(e);
+        const dx = x - pX, dy = y - pY;
+        pX = x; pY = y;
+        move(x, y, dx, dy, e.buttons > 0);
+    });
+    const end = () => { up(); canvas.classList.remove('drag'); };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    // ---------- loop ----------
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        W = w; H = h;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        build();
+    }
+    let last = performance.now();
+    function frame(now) {
+        const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        T += dt;
+        update(dt);
+        draw();
+        requestAnimationFrame(frame);
+    }
+
+    // rebuild whenever the animation area changes size (window resize, rotation),
+    // once resizing settles and only when the size actually changed
+    let rt;
+    new ResizeObserver(() => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+            if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+            setup();
+        }, 150);
+    }).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.load('800 100px "Inter"').then(setup, () => {});
+    requestAnimationFrame(frame);
+    })();
+</script>
