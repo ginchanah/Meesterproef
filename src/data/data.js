@@ -401,6 +401,11 @@ export const data = {
       categories: ["Control", "Relation"],
     },
     {
+      title: "Perspective",
+      slug: "perspective",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Proximity",
       slug: "proximity",
       categories: ["Relation", "Behavior"],

@@ -1,0 +1,262 @@
+---
+
+---
+
+<div class="perspective-wrapper">
+    <canvas class="perspective-canvas" id="perspective-canvas" aria-label="Interactieve typografische animatie van het woord Perspective"></canvas>
+</div>
+
+<script>
+    // @ts-nocheck
+    (() => {
+    // Every shape here is two letters at once. From the front it has the outline of one letter of the word,
+    // from the side the outline of the next. Seen from in between it is neither.
+    // Nothing about the shape changes, only the position from which you look at it.
+    const WORD = 'PERSPECTIVE';
+    const FAM = '"Inter", system-ui, sans-serif';
+    const canvas = document.getElementById('perspective-canvas');
+    const section = canvas.closest('.animation-section');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+    if (!gl) return; // no WebGL2: leave the plain black wrapper
+
+    function program(vs, fs) {
+        const p = gl.createProgram();
+        for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + src); gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+            gl.attachShader(p, s);
+        }
+        gl.linkProgram(p); gl.useProgram(p);
+        return p;
+    }
+    // one big triangle that covers the whole viewport
+    const COVER = 'out vec2 uv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); uv = p; gl_Position = vec4(p, 0., 1.); }';
+    let W = 0, H = 0, dpr = 1, T = 0;
+    const Q = Math.PI / 2, N = 160, SPAN = 1.36;   // the letter maps: N points wide, SPAN capital heights
+    const SET = [...new Set(WORD)];
+    let L = [], S, turn = 0, next = 0;
+
+    const prog = program(COVER, `
+        in vec2 uv; out vec4 col;
+        uniform sampler2D map; uniform vec2 rot; uniform vec2 id; uniform float px; uniform float even;
+        // distance to the edge of a letter, negative inside
+        float flat2(vec2 p, float i) {
+            vec2 q = clamp(p / ${SPAN} + .5, .012, .988);
+            return texture(map, vec2((q.x + i) / ${SET.length}., q.y)).r + length(max(abs(p) - ${(SPAN / 2).toFixed(3)}, 0.));
+        }
+        float body(vec3 p) { return max(flat2(vec2(p.x, -p.y), id.x), flat2(vec2(-p.z, -p.y), id.y)); }
+        void main() {
+            vec2 s = uv * .82;
+            float cy = cos(rot.x), sy = sin(rot.x), cp = cos(rot.y), sp = sin(rot.y);
+            vec3 R = vec3(cy, 0., -sy), F = vec3(sy * cp, sp, cy * cp), U = cross(F, R);
+            vec3 o = R * s.x + U * s.y + F * 1.;
+            float t = 0., d = 1., near = 1.;
+            for (int i = 0; i < 72; i++) {
+                d = body(o - F * t);
+                if (d < near) near = d;
+                if (d < .0012 || t > 2.) break;
+                t += max(d, .003);
+            }
+            float hit = clamp(1. - (near - .002 - .01 * even) / px, 0., 1.);
+            vec3 p = o - F * min(t, 2.);
+            if (d > .01) p = o - F * 1.;
+            vec2 e = vec2(.011, 0.);
+            vec3 n = vec3(body(p + e.xyy) - body(p - e.xyy), body(p + e.yxy) - body(p - e.yxy), body(p + e.yyx) - body(p - e.yyx));
+            n = normalize(n + 1e-6);
+            // every direction has its own tone; seen exactly from one of the two sides it is plain white
+            vec3 q = n * n;
+            float g = q.y * (n.y > 0. ? 1. : .10) + q.z * .66 + q.x * (n.x > 0. ? .27 : .16);
+            g = mix(g, 1., even);
+            col = vec4(vec3(g * hit), 1.);
+        }`);
+
+    // each letter as a map of distances to its own edge
+    function maps() {
+        const m = document.createElement('canvas'), k = 3, n = N * k; m.width = m.height = n;
+        const c = m.getContext('2d', { willReadFrequently: true });
+        const out = new Float32Array(N * N * SET.length);
+        SET.forEach((ch, i) => {
+            c.clearRect(0, 0, n, n);
+            c.textAlign = 'left';
+            const cap = n / SPAN, f = cap / 0.7273;
+            c.font = `800 ${f}px ${FAM}`;
+            const b = c.measureText(ch), w = b.actualBoundingBoxLeft + b.actualBoundingBoxRight;
+            // narrow and wide letters are brought closer together, so each fills its block
+            const sx = ch === 'I' ? 1.35 : 0.88 * cap / w;
+            c.setTransform(sx, 0, 0, 1, n / 2 - (w / 2 - b.actualBoundingBoxLeft) * sx, n / 2 + cap / 2);
+            c.fillText(ch, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
+            const d = c.getImageData(0, 0, n, n).data;
+            const inside = new Float32Array(n * n), outside = new Float32Array(n * n);
+            for (let q = 0; q < n * n; q++) { const a = d[q * 4 + 3] > 127; inside[q] = a ? 1e9 : 0; outside[q] = a ? 0 : 1e9; }
+            spread(inside, n); spread(outside, n);
+            for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+                let v = 0;
+                for (let a = 0; a < k; a++) for (let b2 = 0; b2 < k; b2++) { const q = (y * k + a) * n + x * k + b2; v += Math.sqrt(outside[q]) - Math.sqrt(inside[q]); }
+                out[y * N * SET.length + i * N + x] = v / (k * k) / n * SPAN;
+            }
+        });
+        return out;
+    }
+    function spread(g, n) {   // squared distance to the nearest zero
+        const f = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+        const line = (at, step) => {
+            for (let i = 0; i < n; i++) f[i] = g[at + i * step];
+            let k = 0; v[0] = 0; z[0] = -1e20; z[1] = 1e20;
+            for (let q = 1; q < n; q++) {
+                let s; do { const r = v[k]; s = (f[q] + q * q - f[r] - r * r) / (2 * q - 2 * r); } while (s <= z[k] && --k > -1);
+                k++; v[k] = q; z[k] = s; z[k + 1] = 1e20;
+            }
+            k = 0;
+            for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; g[at + q * step] = (q - v[k]) ** 2 + f[v[k]]; }
+        };
+        for (let x = 0; x < n; x++) line(x, n);
+        for (let y = 0; y < n; y++) line(y * n, 1);
+    }
+
+    // the letter maps don't depend on the size of the container, so they are only
+    // made again when the font has loaded, not on every resize
+    let tex = null;
+    function buildMaps() {
+        if (tex) gl.deleteTexture(tex);
+        tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        // stored as half floats, which every phone can blend smoothly
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, N * SET.length, N, 0, gl.RED, gl.FLOAT, maps());
+        for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    }
+
+    function build() {
+        const cols = W / H > 0.95 ? 6 : W / H > 0.7 ? 4 : 3, rows = Math.ceil(11 / cols);
+        const cw = W / (cols + 0.2), ch = H / (rows + 0.1);
+        S = Math.min(cw * 1.36, ch * 1.3);
+        const old = L;
+        L = [...WORD].map((c, i) => {
+            const row = Math.floor(i / cols), n = Math.min(cols, 11 - row * cols);
+            return {
+                a: SET.indexOf(c), b: SET.indexOf(WORD[(i + 1) % 11]),
+                x: W / 2 + (i % cols - (n - 1) / 2) * Math.min(cw * Math.sqrt(cols / n), S * 0.98), y: H / 2 + (row - (rows - 1) / 2) * Math.min(ch, S * 0.84),
+                yaw: old[i] ? old[i].yaw : 0, pitch: old[i] ? old[i].pitch : 0, vy: 0, vp: 0, ty: 0, tp: 0, wait: 0, held: -9
+            };
+        });
+        grabbed = null; // the old letter objects are gone after a rebuild
+        if (!old.length) next = T + 1.6;
+    }
+
+    // where to look from: in front, from the side, or somewhere in between
+    function shift(from) {
+        turn++;
+        const step = turn % 6;
+        L.forEach((l, i) => {
+            const where = step === 0 ? 0 : step === 3 ? 2 : [1, 0, 1, 2][(i * 3 + turn + Math.floor(Math.random() * 2)) % 4];
+            l.ty = where === 0 ? 0 : where === 2 ? Q : Q * (0.35 + 0.3 * Math.random());
+            l.tp = where === 1 ? 0.3 + 0.3 * Math.random() : 0;
+            l.wait = from ? Math.hypot(l.x - from[0], l.y - from[1]) / Math.max(W, H) : i * 0.07;
+        });
+        next = T + (step % 3 === 0 ? 3.4 : 2.9);
+    }
+    const at = (x, y) => L.reduce((a, b) => Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b);
+
+    let moved = 0, grabbed = null;
+    function down(x, y) { moved = 0; grabbed = at(x, y); }
+    function move(x, y, dx, dy, pressed) {
+        moved += Math.abs(dx) + Math.abs(dy);
+        const l = pressed ? grabbed || at(x, y) : at(x, y), k = (pressed ? 3.4 : 1.3) / S;
+        l.ty = Math.max(0, Math.min(Q, l.ty - dx * k));
+        l.tp = Math.max(-0.7, Math.min(0.7, l.tp + dy * k));
+        l.wait = 0; l.held = T;
+        next = Math.max(next, T + 2.5);
+    }
+    function up() { if (moved < 8 && grabbed) shift([grabbed.x, grabbed.y]); grabbed = null; }
+
+    function update(dt) {
+        if (T > next) shift();
+        for (const l of L) {
+            if ((l.wait -= dt) > 0) continue;
+            // let go close to one of the two readings and it settles there
+            if (T - l.held > 0.5 && T - l.held < 3 && l !== grabbed) { if (l.ty < 0.3) l.ty = l.tp = 0; else if (l.ty > Q - 0.3) { l.ty = Q; l.tp = 0; } }
+            l.vy += ((l.ty - l.yaw) * 22 - l.vy * 8.6) * dt; l.vp += ((l.tp - l.pitch) * 22 - l.vp * 8.6) * dt;
+            l.yaw += l.vy * dt; l.pitch += l.vp * dt;
+        }
+    }
+
+    const loc = {};
+    const u = n => loc[n] || (loc[n] = gl.getUniformLocation(prog, n));
+    function draw() {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND); gl.blendEquation(gl.MAX);     // neighbours never cut each other off
+        const s = Math.round(S * dpr);
+        gl.uniform1f(u('px'), 1.64 / s);
+        for (const l of L) {
+            gl.viewport(Math.round(l.x * dpr - s / 2), Math.round((H - l.y) * dpr - s / 2), s, s);
+            gl.uniform2f(u('rot'), l.yaw, l.pitch);
+            gl.uniform2f(u('id'), l.a, l.b);
+            const off = Math.hypot(Math.min(Math.abs(l.yaw), Math.abs(Q - l.yaw)), l.pitch);
+            gl.uniform1f(u('even'), Math.pow(Math.max(0, 1 - off / 0.28), 1.5));
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+    }
+
+    // the play/stop button of the detail page adds .stop-animation when paused
+    const isPaused = () => document.hidden || (section && section.querySelector('.stop-animation'));
+
+    // ---------- pointer: mouse, pen and touch, relative to the canvas ----------
+    let pX = 0, pY = 0;
+    const local = e => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    canvas.addEventListener('pointerdown', e => {
+        if (!W || isPaused()) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        [pX, pY] = local(e);
+        down(pX, pY);
+        canvas.classList.add('drag');
+    });
+    canvas.addEventListener('pointermove', e => {
+        if (!W || isPaused()) return;
+        if (e.pointerType !== 'mouse' && !e.buttons) return;
+        const [x, y] = local(e);
+        const dx = x - pX, dy = y - pY;
+        pX = x; pY = y;
+        move(x, y, dx, dy, e.buttons > 0);
+    });
+    const end = () => { up(); canvas.classList.remove('drag'); };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    // ---------- loop ----------
+    function setup() {
+        // size to the animation container, not the window
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return; // ignore hidden / zero-size layouts
+        W = w; H = h;
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        if (!tex) buildMaps();
+        build();
+    }
+    let last = performance.now();
+    function frame(now) {
+        const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
+        last = now;
+        if (!W || isPaused()) { requestAnimationFrame(frame); return; }
+        T += dt;
+        update(dt);
+        draw();
+        requestAnimationFrame(frame);
+    }
+
+    // re-lay out whenever the animation area changes size (window resize, rotation),
+    // once resizing settles and only when the size actually changed
+    let rt;
+    new ResizeObserver(() => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+            if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+            setup();
+        }, 150);
+    }).observe(canvas);
+    setup();
+    if (document.fonts) document.fonts.load('800 100px "Inter"').then(() => { buildMaps(); setup(); }, () => {});
+    requestAnimationFrame(frame);
+    })();
+</script>
