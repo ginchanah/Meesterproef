@@ -70,6 +70,26 @@ export const data = {
       categories: ["Relation"],
     },
     {
+      title: "Artificial Intelligence",
+      slug: "artificial-intelligence",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Artistic Research",
+      slug: "artistic-research",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Author(ship)",
+      slug: "authorship",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Autopoiesis",
+      slug: "autopoiesis",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Balancing Feedback",
       slug: "balancing-feedback",
       categories: ["System"],
@@ -121,9 +141,24 @@ export const data = {
       ]
     },
     {
+      title: "Behavioral surplus",
+      slug: "behavioral-surplus",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Beyond Control",
       slug: "beyond-control",
       categories: ["Control", "Relation"],
+    },
+    {
+      title: "Civic Agency",
+      slug: "civic-agency",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Collective Intelligence",
+      slug: "collective-intelligence",
+      categories: [""], // TODO: add the categories
     },
     {
       title: "Control",
@@ -136,14 +171,54 @@ export const data = {
       categories: [""], // TODO: add the categories
     },
     {
+      title: "Data Dramatisation",
+      slug: "data-dramatisation",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Data Extractivism",
+      slug: "data-extractivism",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Ecology",
       slug: "ecology",
       categories: ["System"],
     },
     {
+      title: "Event-Space",
+      slug: "event-space",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Friction",
       slug: "friction",
       categories: ["Relation"]
+    },
+    {
+      title: "Governance",
+      slug: "governance",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Hacking",
+      slug: "hacking",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Hybrid City",
+      slug: "hybrid-city",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Hyper Object",
+      slug: "hyper-object",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "If / then / else",
+      slug: "if-then-else",
+      categories: [""], // TODO: add the categories
     },
     {
       title: "In-between",
@@ -296,6 +371,11 @@ export const data = {
       categories: ["Relation"]
     },
     {
+      title: "Intervention",
+      slug: "intervention",
+      categories: [""], // TODO: add the categories
+    },
+    {
       title: "Intra-action",
       slug: "intra-action",
       categories: ["Relation"],
@@ -364,215 +444,6 @@ export const data = {
       title: "Latent Space",
       slug: "latent-space",
       categories: ["Space"],
-    },
-    {
-      title: "Liminal Space",
-      slug: "liminal-space",
-      categories: ["Space"],
-    },
-    {
-      title: "Lines of Flight",
-      slug: "lines-of-flight",
-      categories: ["Space"],
-    },
-    {
-      title: "Mediator",
-      slug: "mediator",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "Neutrum",
-      slug: "neutrum",
-      categories: ["Relation"]
-    },
-    {
-      title: "Noise",
-      slug: "noise",
-      categories: ["Relation"]
-    },
-    {
-      title: "Object",
-      slug: "object",
-      categories: [""]
-    },
-    {
-      title: "Out of Control",
-      slug: "out-of-control",
-      categories: ["Control", "Relation"],
-    },
-    {
-      title: "Perspective",
-      slug: "perspective",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "Proximity",
-      slug: "proximity",
-      categories: ["Relation", "Behavior"],
-    },
-    {
-      title: "Random",
-      slug: "random",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "Recursivity",
-      slug: "recursivity",
-      categories: [""],
-    },
-    {
-      title: "Reinforcing Feedback",
-      slug: "reinforcing-feedback",
-      categories: ["System"],
-      content: [
-        {
-          type: "media-left",
-          intro: [
-            {
-              type: "quote",
-              text: `Reinforcing or positive feedback loops are self-enhancing, leading to exponential growth or to runaway collapses over time.`
-            },
-          ],
-          author: "",
-          subtext: {
-            type: "source",
-            text: `Meadows, D. (2008). Thinking in systems: International bestseller. Chelsea green publishing.`
-          },
-          media: [
-            {
-              type: "image",
-              src: "/assets/media/reinforcing-feedback-visualisation.png",
-              alt: "The story from the artwork repeated multiple times vertically, the further you go down the more it is repeated and overlapped making the sentences in the end impossible to read."
-            }
-          ],
-        },
-        {
-          type: "media-right",
-          heading: "I'm Sitting in a Room by Alvin Lucier",
-          intro: [
-            {
-              type: "text",
-              text: `I'm Sitting in a Room by Alvin Lucier is a sound piece where the artist records himself reading a text, then repeatedly replays and re-records it in the same room. Over time, his speech dissolves, from intelligibility, leaving only the resonant frequencies of the space - the room itself becomes the music.`
-            },
-          ],
-          author: "I'm sitting in a room (1969). Alvin Lucier, performance",
-          subtext: {
-            type: "link",
-            text: `https://www.youtube.com/watch?v=bhtO4DsSazc`
-          },
-          media: [
-            {
-              type: "image",
-              src: "/assets/media/reinforcing-feedback-artwork.png",
-              alt: "Alvin Lucier sitting on a chair in a room with big white stairs behind him. He is hooked up to a recording device and is wearing a brown suit with a red tie."
-            },
-          ]
-        }
-      ],
-      generalImage: {
-        type: "image",
-        src: "/assets/media/reinforcing-feedback-title.png",
-        alt: "A visual representation of an escalating feedback loop"
-      }
-    },
-    {
-      title: "Remote Control",
-      slug: "remote-control",
-      categories: ["Control", "Relation"],
-    },
-    {
-      title: "Responsive Environment",
-      slug: "responsive-environment",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "Silence",
-      slug: "silence",
-      categories: ["Relation"],
-    },
-    {
-      title: "Subject",
-      slug: "subject",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "System",
-      slug: "system",
-      categories: ["Process", "Agency", "System"],
-      content: [
-        {
-          type: "text-full",
-          intro: [
-            {
-              type: "text",
-              text: `<b>System:</b> A set of elements or parts that is coherently organized and interconnected in a pattern or structure that produces a characteristic set of behaviors, often classifi ed as its “function” or “purpose.”`
-            },
-          ],
-          subtext: {
-            type: "source",
-            text: `Meadows, D. (2008). Thinking in systems: International bestseller. chelsea green publishing.`
-          },
-        },
-        {
-          type: "media-right",
-          heading: "",
-          intro: [
-            {
-              type: "text",
-              text: `<b>Condensation Cube</b> (1963-65) by <b>Hans Haacke</b> is a hermetically sealed, clear acrylic plexiglass box, thirty centimeters on the side that holds about one centimeter or so of water. Condensation collects against the inner surface of the plexiglass forming vertical streaks on the inside.`
-            },
-          ],
-          author: "Hans Haacke",
-          subtext: {
-            type: "link",
-            text: `https://www.tate.org.uk/art/artists/hans-haacke-2217/hans-haacke-exposing-systems-power`
-          },
-          media: [
-            {
-              type: "image",
-              src: "/assets/media/system-1.png",
-              alt: "A glass cube with a layer of water that is condensating on the inside."
-            },
-          ]
-        },
-        {
-          type: "media-right",
-          heading: "",
-          intro: [
-            {
-              type: "text",
-              text: `<b>Shapolsky et al. Manhattan Real Estate Holdings, a Real Time Social System, 1971.</b> Hans Haacke’s interest in real-time systems propelled him into his criticism of <b>social and political systems.</b> This work is one of the most system-like of Haacke’s politically focused works is which clearly shows how economic and social systems interrelate.`
-            },
-          ],
-          author: "Hans Haacke",
-          subtext: {
-            type: "link",
-            text: `https://www.textezurkunst.de/en/117/defining-limits-system/`
-          },
-          media: [
-            {
-              type: "image",
-              src: "/assets/media/system-2.png",
-              alt: "Words on paper, connected by lines, creating a mesh."
-            },
-          ]
-        }
-      ],
-      generalImage: {
-        type: "image",
-        src: "/assets/media/system-3.png",
-        alt: "A visual typographic representation of the word system"
-      }
-    },
-    {
-      title: "Trigger",
-      slug: "trigger",
-      categories: [""], // TODO: add the categories
-    },
-    {
-      title: "Vanishing Point",
-      slug: "vanishing-point",
-      categories: [""], // TODO: add the categories
     },
     {
       title: "Layout Demo",
@@ -714,6 +585,275 @@ export const data = {
         src: "/assets/media/intra-action-3.png",
         alt: "The word intra-action rendered in an overlapping glitch effect"
       }
+    },
+    {
+      title: "Liminal Space",
+      slug: "liminal-space",
+      categories: ["Space"],
+    },
+    {
+      title: "Lines of Flight",
+      slug: "lines-of-flight",
+      categories: ["Space"],
+    },
+    {
+      title: "Mediator",
+      slug: "mediator",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Natural Intelligence",
+      slug: "natural-intelligence",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Neutrum",
+      slug: "neutrum",
+      categories: ["Relation"]
+    },
+    {
+      title: "Noise",
+      slug: "noise",
+      categories: ["Relation"]
+    },
+    {
+      title: "Object",
+      slug: "object",
+      categories: [""]
+    },
+    {
+      title: "Open",
+      slug: "open",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Out of Control",
+      slug: "out-of-control",
+      categories: ["Control", "Relation"],
+    },
+    {
+      title: "Out of Focus",
+      slug: "out-of-focus",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Output",
+      slug: "output",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Perspective",
+      slug: "perspective",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Political Agency",
+      slug: "political-agency",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Power",
+      slug: "power",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Proximity",
+      slug: "proximity",
+      categories: ["Relation", "Behavior"],
+    },
+    {
+      title: "Random",
+      slug: "random",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Recursivity",
+      slug: "recursivity",
+      categories: [""],
+    },
+    {
+      title: "Reinforcing Feedback",
+      slug: "reinforcing-feedback",
+      categories: ["System"],
+      content: [
+        {
+          type: "media-left",
+          intro: [
+            {
+              type: "quote",
+              text: `Reinforcing or positive feedback loops are self-enhancing, leading to exponential growth or to runaway collapses over time.`
+            },
+          ],
+          author: "",
+          subtext: {
+            type: "source",
+            text: `Meadows, D. (2008). Thinking in systems: International bestseller. Chelsea green publishing.`
+          },
+          media: [
+            {
+              type: "image",
+              src: "/assets/media/reinforcing-feedback-visualisation.png",
+              alt: "The story from the artwork repeated multiple times vertically, the further you go down the more it is repeated and overlapped making the sentences in the end impossible to read."
+            }
+          ],
+        },
+        {
+          type: "media-right",
+          heading: "I'm Sitting in a Room by Alvin Lucier",
+          intro: [
+            {
+              type: "text",
+              text: `I'm Sitting in a Room by Alvin Lucier is a sound piece where the artist records himself reading a text, then repeatedly replays and re-records it in the same room. Over time, his speech dissolves, from intelligibility, leaving only the resonant frequencies of the space - the room itself becomes the music.`
+            },
+          ],
+          author: "I'm sitting in a room (1969). Alvin Lucier, performance",
+          subtext: {
+            type: "link",
+            text: `https://www.youtube.com/watch?v=bhtO4DsSazc`
+          },
+          media: [
+            {
+              type: "image",
+              src: "/assets/media/reinforcing-feedback-artwork.png",
+              alt: "Alvin Lucier sitting on a chair in a room with big white stairs behind him. He is hooked up to a recording device and is wearing a brown suit with a red tie."
+            },
+          ]
+        }
+      ],
+      generalImage: {
+        type: "image",
+        src: "/assets/media/reinforcing-feedback-title.png",
+        alt: "A visual representation of an escalating feedback loop"
+      }
+    },
+    {
+      title: "Remote Control",
+      slug: "remote-control",
+      categories: ["Control", "Relation"],
+    },
+    {
+      title: "Resilience",
+      slug: "resilience",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Responsive Environment",
+      slug: "responsive-environment",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Sensor",
+      slug: "sensor",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Sentient City",
+      slug: "sentient-city",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Silence",
+      slug: "silence",
+      categories: ["Relation"],
+    },
+    {
+      title: "Smart City",
+      slug: "smart-city",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Smart Dust",
+      slug: "smart-dust",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Subject",
+      slug: "subject",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "System",
+      slug: "system",
+      categories: ["Process", "Agency", "System"],
+      content: [
+        {
+          type: "text-full",
+          intro: [
+            {
+              type: "text",
+              text: `<b>System:</b> A set of elements or parts that is coherently organized and interconnected in a pattern or structure that produces a characteristic set of behaviors, often classifi ed as its “function” or “purpose.”`
+            },
+          ],
+          subtext: {
+            type: "source",
+            text: `Meadows, D. (2008). Thinking in systems: International bestseller. chelsea green publishing.`
+          },
+        },
+        {
+          type: "media-right",
+          heading: "",
+          intro: [
+            {
+              type: "text",
+              text: `<b>Condensation Cube</b> (1963-65) by <b>Hans Haacke</b> is a hermetically sealed, clear acrylic plexiglass box, thirty centimeters on the side that holds about one centimeter or so of water. Condensation collects against the inner surface of the plexiglass forming vertical streaks on the inside.`
+            },
+          ],
+          author: "Hans Haacke",
+          subtext: {
+            type: "link",
+            text: `https://www.tate.org.uk/art/artists/hans-haacke-2217/hans-haacke-exposing-systems-power`
+          },
+          media: [
+            {
+              type: "image",
+              src: "/assets/media/system-1.png",
+              alt: "A glass cube with a layer of water that is condensating on the inside."
+            },
+          ]
+        },
+        {
+          type: "media-right",
+          heading: "",
+          intro: [
+            {
+              type: "text",
+              text: `<b>Shapolsky et al. Manhattan Real Estate Holdings, a Real Time Social System, 1971.</b> Hans Haacke’s interest in real-time systems propelled him into his criticism of <b>social and political systems.</b> This work is one of the most system-like of Haacke’s politically focused works is which clearly shows how economic and social systems interrelate.`
+            },
+          ],
+          author: "Hans Haacke",
+          subtext: {
+            type: "link",
+            text: `https://www.textezurkunst.de/en/117/defining-limits-system/`
+          },
+          media: [
+            {
+              type: "image",
+              src: "/assets/media/system-2.png",
+              alt: "Words on paper, connected by lines, creating a mesh."
+            },
+          ]
+        }
+      ],
+      generalImage: {
+        type: "image",
+        src: "/assets/media/system-3.png",
+        alt: "A visual typographic representation of the word system"
+      }
+    },
+    {
+      title: "Threshold",
+      slug: "threshold",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Trigger",
+      slug: "trigger",
+      categories: [""], // TODO: add the categories
+    },
+    {
+      title: "Vanishing Point",
+      slug: "vanishing-point",
+      categories: [""], // TODO: add the categories
     },
   ],
 };

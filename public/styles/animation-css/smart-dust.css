@@ -1,0 +1,18 @@
+/* =====================================
+MARK: Smart Dust Animation
+Scoped to .smart-dust-wrapper so it doesn't
+affect the rest of the page layout.
+===================================== */
+
+/* ---------- Ensure parent fills the animation-section height ---------- */
+.animation-section .hidden-section {
+    height: 100%;
+}
+
+/* ---------- Wrapper ---------- */
+.smart-dust-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: clip;
+}
